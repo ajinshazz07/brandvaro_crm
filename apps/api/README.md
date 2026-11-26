@@ -1,12 +1,38 @@
-# Backend API (not started)
+# Backend API
 
-Planned: Node.js + **Express or NestJS**, REST, PostgreSQL.
+NestJS 12 + TypeScript, REST, PostgreSQL.
 
-The execution plan says the backend framework and migration approach must be
-agreed before development begins, so this folder is intentionally empty.
+## Run locally
 
-Decide before scaffolding:
-- Express or NestJS
-- How the existing application's business rules and data are carried over
-- ORM / query layer for PostgreSQL (and whether the existing schema is kept)
-- Authentication approach for role-based, multi-tenant access
+```bash
+docker compose up -d        # from the repository root: starts PostgreSQL
+cd apps/api
+cp .env.example .env
+npm install
+npm run start:dev           # http://localhost:4000/api/health
+```
+
+| Endpoint | Meaning |
+|---|---|
+| `GET /api/health` | The process is running |
+| `GET /api/health/ready` | The database is reachable (503 if not) |
+
+## Checks
+
+```bash
+npm run typecheck && npm run lint && npm test && npm run test:e2e && npm run build
+```
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `src/config` | Environment variables, validated at startup |
+| `src/database` | PostgreSQL connection pool |
+| `src/health` | Health checks |
+
+## Not built yet
+
+Login, roles and tenant permissions (Week 1). Before that, decide:
+- ORM and migration tool, after reviewing the existing database schema
+- Whether the existing schema is kept or migrated

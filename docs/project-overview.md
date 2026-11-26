@@ -29,7 +29,7 @@ the transition.
 |---|---|
 | Mobile apps (iOS, Android) | React Native + Expo + TypeScript |
 | Web admin console | Next.js (React) + TypeScript |
-| Backend API | Node.js + Express or NestJS (to be agreed) |
+| Backend API | Node.js + NestJS |
 | Database | PostgreSQL |
 | Auth | Secure role-based authentication |
 | API style | REST |
@@ -84,7 +84,7 @@ the transition.
 
 ## Open questions before Week 1
 
-1. Express or NestJS for the API, and the migration approach.
+1. Migration approach (the API uses NestJS).
 2. Access to the existing application, its database and the handover blueprint.
 3. Full list of roles and what each can see and do.
 4. Lead status rules and routing rules (client → branch → telecaller).

@@ -9,7 +9,7 @@ console, and a REST API on PostgreSQL. See [docs/project-overview.md](docs/proje
 |---|---|---|
 | `apps/admin` | Web admin console: Next.js + TypeScript + Tailwind | Scaffolded |
 | `apps/mobile` | Mobile app: React Native + Expo + TypeScript | Scaffolded |
-| `apps/api` | Backend API: Node.js (Express or NestJS) + PostgreSQL | Waiting on architecture decision |
+| `apps/api` | Backend API: NestJS + PostgreSQL | Foundation: config, database connection, health checks |
 | `docs` | Project overview and decisions | |
 
 Each app has its own `package.json` and `node_modules`, so the mobile and web
