@@ -7,7 +7,7 @@ console, and a REST API on PostgreSQL. See [docs/project-overview.md](docs/proje
 
 | Folder | What | Status |
 |---|---|---|
-| `apps/admin` | Web admin console: Next.js + TypeScript + Tailwind | Scaffolded |
+| `apps/admin` | Web admin console: Next.js + TypeScript + Tailwind | Screens built with sample data |
 | `apps/mobile` | Mobile app: React Native + Expo + TypeScript | Scaffolded |
 | `apps/api` | Backend API: NestJS + PostgreSQL | Foundation: config, database connection, health checks |
 | `docs` | Project overview and decisions | |
@@ -18,12 +18,12 @@ toolchains don't conflict.
 ## Running
 
 ```bash
-# Web admin console: http://localhost:3000
-cd apps/admin && npm install && npm run dev
-
-# Mobile app: scan the QR code with Expo Go, or press i / a for a simulator
-cd apps/mobile && npm install && npm start
+npm run setup   # first time
+npm run dev     # database + API + console at http://localhost:3000
 ```
+
+Troubleshooting: [docs/running-locally.md](docs/running-locally.md).
+The mobile app runs separately: `cd apps/mobile && npm start`.
 
 ## Working agreement
 

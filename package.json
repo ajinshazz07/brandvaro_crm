@@ -1,0 +1,13 @@
+{
+  "name": "brandvaro-crm",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "setup": "npm install --prefix apps/api && npm install --prefix apps/admin && node scripts/env.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "dev": "node scripts/dev.mjs",
+    "stop": "docker compose stop",
+    "check": "npm run typecheck --prefix apps/api && npm run lint --prefix apps/api && npm test --prefix apps/api && npm run test:e2e --prefix apps/api && npm run lint --prefix apps/admin && npm run build --prefix apps/admin"
+  }
+}
