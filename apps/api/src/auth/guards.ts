@@ -34,8 +34,7 @@ export class IdentifyGuard implements CanActivate {
       const read = await readAccessToken(token, this.config.get('JWT_SECRET', { infer: true }));
       if (read) {
         const user = await this.auth.findActiveUser(read.userId);
-        const outdated = user?.credentialsChangedAt && read.issuedAt < user.credentialsChangedAt.getTime();
-        req.user = outdated ? undefined : (user ?? undefined);
+        req.user = user && user.credentialsVersion === read.version ? user : undefined;
       }
     }
     return true;

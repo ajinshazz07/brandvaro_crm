@@ -10,9 +10,9 @@ const claims = { issuer: 'autolead-api', audience: 'autolead' };
 const key = (secret: string) => new TextEncoder().encode(secret);
 
 /** Holds only the user ID. Role and tenant are read fresh from the database. */
-export function signAccessToken(userId: string, secret: string) {
-  // `at` is in milliseconds, so a token from just before a password change is refused.
-  return new SignJWT({ at: Date.now() })
+export function signAccessToken(userId: string, secret: string, version = 0) {
+  // `v` is the user's credentials_version; the token is refused once that moves on.
+  return new SignJWT({ v: version })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(userId)
     .setIssuer(claims.issuer)
@@ -22,10 +22,10 @@ export function signAccessToken(userId: string, secret: string) {
     .sign(key(secret));
 }
 
-export async function readAccessToken(token: string, secret: string): Promise<{ userId: string; issuedAt: number } | null> {
+export async function readAccessToken(token: string, secret: string): Promise<{ userId: string; version: number } | null> {
   try {
     const { payload } = await jwtVerify(token, key(secret), { ...claims, algorithms: ['HS256'] });
-    return payload.sub ? { userId: payload.sub, issuedAt: typeof payload.at === 'number' ? payload.at : 0 } : null;
+    return payload.sub ? { userId: payload.sub, version: typeof payload.v === 'number' ? payload.v : 0 } : null;
   } catch {
     return null;
   }

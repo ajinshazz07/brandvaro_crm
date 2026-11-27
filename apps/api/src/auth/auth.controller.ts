@@ -75,7 +75,7 @@ export class AuthController {
   @AllowTemporaryPassword()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
-    const { credentialsChangedAt: _, permissions, ...rest } = user;
+    const { credentialsVersion: _, permissions, ...rest } = user;
     // A Set would serialise as {}.
     return { user: { ...rest, permissions: [...permissions].sort() } };
   }

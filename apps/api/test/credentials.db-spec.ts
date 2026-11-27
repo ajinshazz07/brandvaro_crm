@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
+import { AuthService } from '../src/auth/auth.service.js';
 import { hashPassword } from '../src/auth/password.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { configureApp } from '../src/setup.js';
@@ -51,7 +52,10 @@ describe('changing usernames and passwords', () => {
     }
   });
 
-  afterEach(() => app.close());
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await app.close();
+  });
 
   it('lets a user change their own password and ends every other session', async () => {
     const here = await signIn(email('caller'), PASSWORD);
@@ -138,9 +142,72 @@ describe('changing usernames and passwords', () => {
     await signIn(email('caller'), PASSWORD);
   });
 
-  it('limits attempts to guess the current password', async () => {
+  // Found in the security review.
+
+  /** What a super admin's reset does to the stored data. */
+  const resetBySomeoneElse = async (userId: string) => {
+    await db.user.update({
+      where: { id: userId },
+      data: { passwordHash: await hashPassword(TEMP), mustChangePassword: true, credentialsVersion: { increment: 1 } },
+    });
+    await db.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+  };
+
+  /** Runs `meanwhile` at the moment the next session is about to be issued. */
+  const duringIssue = (meanwhile: () => Promise<void>) => {
+    const auth = app.get(AuthService) as unknown as { issue: (...args: unknown[]) => Promise<unknown> };
+    const original = auth.issue.bind(auth);
+    vi.spyOn(auth, 'issue').mockImplementationOnce(async (...args: unknown[]) => {
+      await meanwhile();
+      return original(...args);
+    });
+  };
+
+  it('does not let a password change overwrite a reset made while it was running', async () => {
     const { access } = await signIn(email('caller'), PASSWORD);
-    for (let i = 0; i < 10; i++) await change(access, { currentPassword: 'wrong wrong wrong', newPassword: NEW }).expect(400);
-    await change(access, { currentPassword: PASSWORD, newPassword: NEW }).expect(429);
+    const original = db.$transaction.bind(db) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(db, '$transaction').mockImplementationOnce((async (...args: unknown[]) => {
+      await resetBySomeoneElse(id.caller);
+      return original(...args);
+    }) as never);
+
+    await change(access, { currentPassword: PASSWORD, newPassword: NEW }).expect(409);
+
+    await http().post('/api/auth/login').send({ email: email('caller'), password: NEW }).expect(401);
+    await signIn(email('caller'), TEMP);
+  });
+
+  it('gives no usable session to a sign-in that was in progress during a reset', async () => {
+    duringIssue(() => resetBySomeoneElse(id.caller));
+    const session = await signIn(email('caller'), PASSWORD);
+    await me(session.access).expect(401);
+    await http().post('/api/auth/refresh').set('cookie', session.refresh).expect(401);
+  });
+
+  it('gives no usable session to a renewal that was in progress during a reset', async () => {
+    const session = await signIn(email('caller'), PASSWORD);
+    duringIssue(() => resetBySomeoneElse(id.caller));
+    const res = await http().post('/api/auth/refresh').set('cookie', session.refresh).expect(204);
+    const cookies = res.get('Set-Cookie') ?? [];
+    const pick = (name: string) => cookies.find((c) => c.startsWith(`${name}=`))!.split(';')[0];
+    await me(pick('access_token')).expect(401);
+    await http().post('/api/auth/refresh').set('cookie', pick('refresh_token')).expect(401);
+  });
+
+  it('records wrong guesses of your own password and signs you out after five', async () => {
+    const { access, refresh } = await signIn(email('super'), PASSWORD);
+    const guess = { yourPassword: 'wrong wrong wrong', temporaryPassword: TEMP };
+    for (let i = 0; i < 2; i++) await setCredentials(access, id.caller, guess).expect(400);
+    for (let i = 0; i < 2; i++) await change(access, { currentPassword: 'wrong wrong wrong', newPassword: NEW }).expect(400);
+    const fifth = await setCredentials(access, id.caller, guess).expect(401);
+    expect(fifth.body.message).toBe('Too many wrong passwords. Sign in again.');
+    await me(access).expect(401);
+    await http().post('/api/auth/refresh').set('cookie', refresh).expect(401);
+    expect(await db.auditLog.count({ where: { action: 'auth.password_check_failed', actorId: id.super } })).toBe(5);
+
+    // Signing in again starts a fresh count.
+    const again = await signIn(email('super'), PASSWORD);
+    await setCredentials(again.access, id.caller, guess).expect(400);
+    await me(again.access).expect(200);
   });
 });

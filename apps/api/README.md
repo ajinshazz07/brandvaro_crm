@@ -74,7 +74,10 @@ npm run create-admin -- you@example.com "Your Name"
 
 In production the console and API must be subdomains of one domain, with `COOKIE_DOMAIN` set to it.
 Passwords can only be replaced, never read. A temporary password allows nothing but choosing a new one.
-Any change of email or password ends the user's sessions, including access tokens already issued.
+Any change of email or password raises the user's `credentials_version`. Access and refresh tokens
+carry it and are refused once it moves on, even if they were being issued at that moment.
+Five wrong guesses of your own password within 15 minutes (on change-password or the credentials
+route) are audited and end all your sessions.
 
 Not built: email reset links, MFA. A lost super admin password needs a developer.
 

@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Get,
   Injectable,
+  Ip,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -104,8 +105,8 @@ export class UsersService {
   }
 
   /** Changes someone's username (email) or sets a temporary password, and signs them out. */
-  async setCredentials(user: AuthUser, id: string, dto: CredentialsDto) {
-    if (!(await this.auth.passwordIs(user.id, dto.yourPassword))) throw new BadRequestException('Your password is wrong');
+  async setCredentials(user: AuthUser, id: string, dto: CredentialsDto, ip?: string) {
+    await this.auth.confirmPassword(user, dto.yourPassword, 'Your password is wrong', ip);
     const target = await this.db.user.findFirst({ where: { id, ...visibleTenant(user) }, select: fields });
     if (!target) throw new NotFoundException('User not found');
     // Their own password they change on the account screen.
@@ -119,7 +120,7 @@ export class UsersService {
       return await this.db.$transaction(async (tx) => {
         const updated = await tx.user.update({
           where: { id },
-          data: { email, credentialsChangedAt: new Date(), ...(passwordHash ? { passwordHash, mustChangePassword: true } : {}) },
+          data: { email, credentialsVersion: { increment: 1 }, ...(passwordHash ? { passwordHash, mustChangePassword: true } : {}) },
           select: fields,
         });
         await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -163,8 +164,13 @@ export class UsersController {
   @RequirePermission('user.credentials')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Patch(':id/credentials')
-  async setCredentials(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CredentialsDto) {
-    return { user: await this.users.setCredentials(user, id, dto) };
+  async setCredentials(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CredentialsDto,
+    @Ip() ip: string,
+  ) {
+    return { user: await this.users.setCredentials(user, id, dto, ip) };
   }
 
   @RequirePermission('user.manage')

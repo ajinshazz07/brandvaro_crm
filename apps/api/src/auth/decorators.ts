@@ -19,8 +19,8 @@ export type AuthContext = {
   permissions: ReadonlySet<PermissionKey>;
   /** Holding a temporary password: only changing it is allowed. */
   mustChangePassword: boolean;
-  /** Access tokens issued before this are refused. */
-  credentialsChangedAt: Date | null;
+  /** Raised on every change of email or password. Tokens must carry the same number. */
+  credentialsVersion: number;
 };
 
 /** The older name, kept so existing code compiles. */

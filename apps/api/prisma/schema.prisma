@@ -78,8 +78,8 @@ model User {
   passwordHash String   @map("password_hash")
   // A temporary password set by an admin: only changing it is allowed until then.
   mustChangePassword   Boolean   @default(false) @map("must_change_password")
-  // Access tokens issued before this are refused.
-  credentialsChangedAt DateTime? @map("credentials_changed_at") @db.Timestamptz(3)
+  // Raised on every change of email or password. Tokens carrying another number are refused.
+  credentialsVersion   Int       @default(0) @map("credentials_version")
   role         Role
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -106,6 +106,8 @@ model RefreshToken {
   userId    String    @map("user_id") @db.Uuid
   tokenHash String    @unique @map("token_hash")
   familyId  String    @map("family_id") @db.Uuid
+  // The user's credentials_version when this sign-in started.
+  credentialsVersion Int @default(0) @map("credentials_version")
   expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

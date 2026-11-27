@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { Env } from '../config/env.js';
@@ -27,7 +27,7 @@ const contextFields = {
   email: true,
   tenantId: true,
   mustChangePassword: true,
-  credentialsChangedAt: true,
+  credentialsVersion: true,
   roleAssignment: {
     select: { roleKey: true, tenantId: true, role: { select: { permissions: { select: { permissionKey: true } } } } },
   },
@@ -36,6 +36,9 @@ const contextFields = {
 
 /** A user may sign in only while both their account and their client are active. */
 const isActive = { isActive: true, OR: [{ tenantId: null }, { tenant: { isActive: true } }] };
+
+const MAX_WRONG_PASSWORDS = 5;
+const WRONG_PASSWORD_WINDOW_MS = 15 * 60_000;
 
 const signInAgain = () => new UnauthorizedException('Please sign in again');
 
@@ -68,7 +71,7 @@ export class AuthService {
       role,
       tenantId: assignment.tenantId,
       mustChangePassword: found.mustChangePassword,
-      credentialsChangedAt: found.credentialsChangedAt,
+      credentialsVersion: found.credentialsVersion,
       branchIds,
       branchId: branchIds[0] ?? null,
       permissions: new Set(assignment.role.permissions.map((p) => p.permissionKey as PermissionKey)),
@@ -79,7 +82,8 @@ export class AuthService {
     const address = email.trim().toLowerCase();
     const found = await this.db.user.findFirst({
       where: { email: address, ...isActive },
-      select: { ...userFields, passwordHash: true },
+      // The version is read with the hash: a change made after this makes the new session useless.
+      select: { ...userFields, passwordHash: true, credentialsVersion: true },
     });
 
     if (!(await verifyPassword(found?.passwordHash, password)) || !found) {
@@ -87,32 +91,62 @@ export class AuthService {
       throw new UnauthorizedException('Email or password is wrong');
     }
 
-    const { passwordHash: _, ...user } = found;
-    const session = await this.issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_SECONDS * 1000));
+    const { passwordHash: _, credentialsVersion, ...user } = found;
+    const session = await this.issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_SECONDS * 1000), credentialsVersion);
     await this.audit('auth.login', { user, ip });
     return { user, session };
   }
 
-  /** Whether this is the user's current password. Used before sensitive changes. */
-  async passwordIs(userId: string, password: string): Promise<boolean> {
-    const user = await this.db.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
-    return verifyPassword(user?.passwordHash, password);
+  /**
+   * Checks the signed-in user's own password before a sensitive change, and
+   * returns the stored hash it matched. Wrong guesses are recorded; after
+   * MAX_WRONG_PASSWORDS within the window every session is ended.
+   */
+  async confirmPassword(user: AuthContext, password: string, wrongMessage: string, ip?: string): Promise<string> {
+    const found = await this.db.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
+    if ((await verifyPassword(found?.passwordHash, password)) && found) return found.passwordHash;
+
+    await this.audit('auth.password_check_failed', { user, ip });
+    // Counted since the last forced sign-out, so signing in again starts afresh.
+    const lastEnded = await this.db.auditLog.findFirst({
+      where: { actorId: user.id, action: 'auth.sessions_ended' },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    const windowStart = new Date(Date.now() - WRONG_PASSWORD_WINDOW_MS);
+    const since = lastEnded && lastEnded.createdAt > windowStart ? lastEnded.createdAt : windowStart;
+    const failures = await this.db.auditLog.count({
+      where: { actorId: user.id, action: 'auth.password_check_failed', createdAt: { gt: since } },
+    });
+    if (failures < MAX_WRONG_PASSWORDS) throw new BadRequestException(wrongMessage);
+
+    await this.db.$transaction([
+      this.db.user.update({ where: { id: user.id }, data: { credentialsVersion: { increment: 1 } } }),
+      this.db.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+    await this.audit('auth.sessions_ended', { user, ip });
+    throw new UnauthorizedException('Too many wrong passwords. Sign in again.');
   }
 
   /** Replaces one's own password, ends every session and starts a new one here. */
   async changePassword(user: AuthContext, current: string, next: string, ip?: string): Promise<Session> {
-    if (!(await this.passwordIs(user.id, current))) throw new BadRequestException('Your current password is wrong');
+    const checkedHash = await this.confirmPassword(user, current, 'Your current password is wrong', ip);
     if (current === next) throw new BadRequestException('Choose a password you are not already using');
     const passwordHash = await hashPassword(next);
-    await this.db.$transaction([
-      this.db.user.update({
-        where: { id: user.id },
-        data: { passwordHash, mustChangePassword: false, credentialsChangedAt: new Date() },
-      }),
-      this.db.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
-    ]);
-    await this.audit('auth.password_changed', { user, ip });
-    return this.issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_SECONDS * 1000));
+
+    await this.db.$transaction(async (tx) => {
+      // Only if nothing changed since the check: an admin's reset made meanwhile must win.
+      const { count } = await tx.user.updateMany({
+        where: { id: user.id, passwordHash: checkedHash, credentialsVersion: user.credentialsVersion },
+        data: { passwordHash, mustChangePassword: false, credentialsVersion: { increment: 1 } },
+      });
+      if (count === 0) throw new ConflictException('Your sign-in details changed meanwhile. Sign in again.');
+      await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.auditLog.create({
+        data: { action: 'auth.password_changed', entity: 'user', entityId: user.id, actorId: user.id, tenantId: user.tenantId, ip },
+      });
+    });
+    return this.issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_SECONDS * 1000), user.credentialsVersion + 1);
   }
 
   /**
@@ -125,7 +159,7 @@ export class AuthService {
     if (!stored || stored.expiresAt <= new Date()) throw signInAgain();
 
     const user = await this.findActiveUser(stored.userId);
-    if (!user) throw signInAgain();
+    if (!user || user.credentialsVersion !== stored.credentialsVersion) throw signInAgain();
 
     // Succeeds for one caller only, even if two arrive at the same moment.
     const { count } = await this.db.refreshToken.updateMany({
@@ -140,7 +174,7 @@ export class AuthService {
     }
 
     // The expiry is not extended: a sign-in lasts seven days at most.
-    return this.issue(user.id, stored.familyId, stored.expiresAt);
+    return this.issue(user.id, stored.familyId, stored.expiresAt, stored.credentialsVersion);
   }
 
   async logout(token: string | undefined, ip?: string) {
@@ -152,12 +186,12 @@ export class AuthService {
     if (user) await this.audit('auth.logout', { user, ip });
   }
 
-  private async issue(userId: string, familyId: string, expiresAt: Date): Promise<Session> {
+  private async issue(userId: string, familyId: string, expiresAt: Date, credentialsVersion: number): Promise<Session> {
     const refreshToken = newRefreshToken();
     await this.db.refreshToken.create({
-      data: { userId, familyId, expiresAt, tokenHash: hashRefreshToken(refreshToken) },
+      data: { userId, familyId, expiresAt, credentialsVersion, tokenHash: hashRefreshToken(refreshToken) },
     });
-    const accessToken = await signAccessToken(userId, this.config.get('JWT_SECRET', { infer: true }));
+    const accessToken = await signAccessToken(userId, this.config.get('JWT_SECRET', { infer: true }), credentialsVersion);
     return { accessToken, refreshToken, refreshExpiresAt: expiresAt };
   }
 

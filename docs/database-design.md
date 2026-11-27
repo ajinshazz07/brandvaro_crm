@@ -19,8 +19,8 @@ now; no customer or task management in the first release.
 |---|---|---|
 | `tenants` | name, time_zone (default `Asia/Kolkata`), is_active | |
 | `branches` | tenant_id, name, is_active | Unique (tenant_id, name); unique (tenant_id, id) |
-| `users` | tenant_id, branch_id, name, email, password_hash, role, is_active, must_change_password, credentials_changed_at | Unique email, stored in lower case; unique (tenant_id, id) |
-| `refresh_tokens` | user_id, token_hash, family_id, expires_at, revoked_at | Unique token_hash; index user_id, family_id |
+| `users` | tenant_id, branch_id, name, email, password_hash, role, is_active, must_change_password, credentials_version | Unique email, stored in lower case; unique (tenant_id, id) |
+| `refresh_tokens` | user_id, token_hash, family_id, expires_at, revoked_at, credentials_version | Unique token_hash; index user_id, family_id |
 | `leads` | tenant_id, branch_id, assignee_id, name, phone, email, source, external_id, status, deleted_at, deleted_by_id | Unique (tenant_id, source, external_id); `deleted_at` and `deleted_by_id` set together (`leads_deleted_together`) |
 | `lead_activities` | tenant_id, lead_id, actor_id, type, note, data, created_at | Append-only; index (lead_id, created_at) |
 | `follow_ups` | tenant_id, lead_id, assignee_id, due_at, completed_at, outcome | One open follow-up per lead |
