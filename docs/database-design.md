@@ -11,7 +11,7 @@ now; no customer or task management in the first release.
 - PostgreSQL 17, Prisma 7.10.1, Prisma Migrations.
 - UUID primary keys. `created_at` and `updated_at` as `timestamptz`, stored in UTC.
 - Tables owned by a client carry `tenant_id`.
-- Records are deactivated, not deleted.
+- Records are deactivated or hidden, never removed. Leads are hidden by setting `deleted_at`.
 
 ## Tables
 
@@ -21,7 +21,7 @@ now; no customer or task management in the first release.
 | `branches` | tenant_id, name, is_active | Unique (tenant_id, name); unique (tenant_id, id) |
 | `users` | tenant_id, branch_id, name, email, password_hash, role, is_active | Unique email, stored in lower case; unique (tenant_id, id) |
 | `refresh_tokens` | user_id, token_hash, family_id, expires_at, revoked_at | Unique token_hash; index user_id, family_id |
-| `leads` | tenant_id, branch_id, assignee_id, name, phone, email, source, external_id, status | Unique (tenant_id, source, external_id) |
+| `leads` | tenant_id, branch_id, assignee_id, name, phone, email, source, external_id, status, deleted_at, deleted_by_id | Unique (tenant_id, source, external_id); `deleted_at` and `deleted_by_id` set together (`leads_deleted_together`) |
 | `lead_activities` | tenant_id, lead_id, actor_id, type, note, data, created_at | Append-only; index (lead_id, created_at) |
 | `follow_ups` | tenant_id, lead_id, assignee_id, due_at, completed_at, outcome | One open follow-up per lead |
 | `audit_logs` | tenant_id, actor_id, action, entity, entity_id, data, ip, created_at | Append-only; index (tenant_id, created_at) |

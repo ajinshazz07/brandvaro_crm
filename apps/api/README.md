@@ -104,13 +104,23 @@ Not built: password reset and change, adding users (comes with user management),
 | `POST /api/leads/:id/claim` | Telecallers | Take an unassigned lead in their branch; first one wins |
 | `POST /api/leads/:id/outcome` | Assignee, managers, admins | NOTE, FOLLOW_UP (with dueAt), SOLD, LOST (with reason) |
 | `POST /api/leads/:id/reopen` | Managers, admins | Reopen a sold or lost lead |
+| `DELETE /api/leads/:id` | `lead.delete` (super admin, client admin) | Hide the lead (204); restorable |
 
 - Telecallers see their own leads and unassigned leads in their branch. Managers see their branch.
 - Phone numbers are stored as +91...; a 10-digit number is taken as Indian. A repeated number is
   flagged on the timeline, not refused.
 - "Due today" and "missed" use each client's own time zone.
 - Changes are refused with 409 if someone else changed the lead since it was read.
-- The timeline (`lead_activities`) is the record of lead changes; they are not copied to `audit_logs`.
+- The timeline (`lead_activities`) is the record of lead changes; they are not copied to `audit_logs`,
+  except deleting and restoring, which are in both.
+- Deleting hides a lead from everyone: it sets `deleted_at` and `deleted_by_id`, and `leadScope` (plus
+  the few queries that bypass it) skips such rows. Nothing is removed.
+- Restoring is on request, from this folder:
+
+  ```bash
+  npm run deleted-leads                 # newest first; add -- --client <part of name> to filter
+  npm run restore-lead -- <lead id>     # brings it back with its open follow-up
+  ```
 
 ## Request handling
 
