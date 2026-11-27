@@ -39,6 +39,9 @@ describe('Health (e2e)', () => {
 
   it('returns 503 when the database is down', () => {
     databaseUp = false;
-    return request(app.getHttpServer()).get('/api/health/ready').expect(503, { status: 'error', database: 'down' });
+    return request(app.getHttpServer())
+      .get('/api/health/ready')
+      .expect(503)
+      .expect(({ body }) => expect(body).toMatchObject({ status: 'error', database: 'down' }));
   });
 });

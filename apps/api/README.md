@@ -32,6 +32,18 @@ npm run typecheck && npm run lint && npm test && npm run test:e2e && npm run tes
 | `prisma` | Schema and migrations |
 | `src/health` | Health checks |
 
+## Request handling
+
+- Bodies and queries are checked against DTO classes (`class-validator`). Unknown fields are rejected.
+- Errors are `{ statusCode, message, requestId }`. Unexpected errors show no detail.
+- Each request is logged with its ID, without query string, headers or body.
+- 100 requests a minute per address; health checks are exempt. The count is per server instance.
+- No other browser origin is allowed unless listed in `CORS_ORIGINS`.
+- `NODE_ENV` is required.
+
+Before deploying behind a proxy or load balancer, configure trusted proxies. Otherwise every
+visitor shares the proxy's address and therefore one rate limit.
+
 ## Database
 
 Prisma 7 with Prisma Migrations. Design: [docs/database-design.md](../../docs/database-design.md).
