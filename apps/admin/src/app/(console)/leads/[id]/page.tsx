@@ -23,6 +23,8 @@ function describe(a: ApiActivity, timeZone: string): React.ReactNode {
     case "LOST": return "Marked lost";
     case "REOPENED": return "Reopened";
     case "EDITED": return "Details edited";
+    case "DELETED": return "Deleted";
+    case "RESTORED": return "Restored";
     case "DUPLICATE": {
       const leads = Array.isArray(d.leads) ? (d.leads as { id: string; name: string }[]) : [];
       return (
