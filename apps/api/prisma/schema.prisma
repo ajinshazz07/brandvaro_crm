@@ -62,6 +62,7 @@ model Branch {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   users  User[]
   leads  Lead[]
+  members UserBranch[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, id])
@@ -83,6 +84,9 @@ model User {
   tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   branch        Branch?        @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
   refreshTokens RefreshToken[]
+  roleAssignment     UserRole?    @relation("UserRoleUser")
+  tenantRoleRows     UserRole[]   @relation("UserRoleTenantUser")
+  branchAssignments  UserBranch[]
   assignedLeads Lead[]
   followUps     FollowUp[]
   activities    LeadActivity[]
@@ -190,4 +194,76 @@ model AuditLog {
 
   @@index([tenantId, createdAt])
   @@map("audit_logs")
+}
+
+// ---- Roles and permissions (RBAC). Design: docs/superpowers/specs/2026-11-27-rbac-phase-1-2-design.md
+// Seeded by the rbac_tables migration from src/auth/permissions.ts. Changed only by migrations.
+
+enum RoleScope {
+  GLOBAL
+  TENANT
+  BRANCH
+  OWN
+}
+
+/// Named AccessRole because `Role` is the older enum on users, kept until the contract migration.
+model AccessRole {
+  key   String    @id
+  name  String
+  scope RoleScope
+
+  permissions RolePermission[]
+  userRoles   UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  key         String @id
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleKey       String @map("role_key")
+  permissionKey String @map("permission_key")
+
+  role       AccessRole @relation(fields: [roleKey], references: [key], onDelete: Restrict)
+  permission Permission @relation(fields: [permissionKey], references: [key], onDelete: Restrict)
+
+  @@id([roleKey, permissionKey])
+  @@map("role_permissions")
+}
+
+/// One role per user for now. tenant_id is empty only for a super admin (check constraint).
+model UserRole {
+  userId    String   @id @map("user_id") @db.Uuid
+  roleKey   String   @map("role_key")
+  tenantId  String?  @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // The plain key covers super admins, whose empty tenant_id skips the composite one.
+  user       User       @relation("UserRoleUser", fields: [userId], references: [id], onDelete: Restrict)
+  tenantUser User?      @relation("UserRoleTenantUser", fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, map: "user_roles_tenant_user_fkey")
+  role       AccessRole @relation(fields: [roleKey], references: [key], onDelete: Restrict)
+
+  @@index([roleKey])
+  @@map("user_roles")
+}
+
+model UserBranch {
+  userId    String   @map("user_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([userId, branchId])
+  @@index([branchId])
+  @@map("user_branches")
 }

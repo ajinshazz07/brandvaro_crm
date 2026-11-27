@@ -42,7 +42,7 @@ describe('authentication', () => {
     const hash = await hashPassword(password);
     const setup = await Test.createTestingModule({ imports: [AppModule] }).compile();
     const seed = setup.get(DatabaseService);
-    await seed.$executeRaw`TRUNCATE tenants, branches, users, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
+    await seed.$executeRaw`TRUNCATE tenants, branches, users, user_roles, user_branches, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
     const tenant = await seed.tenant.create({ data: { name: 'Auth client' } });
     const branch = await seed.branch.create({ data: { tenantId: tenant.id, name: 'Main' } });
     const user = await seed.user.create({

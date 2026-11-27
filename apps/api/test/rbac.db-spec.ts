@@ -1,0 +1,90 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { AppModule } from '../src/app.module.js';
+import { PERMISSION_KEYS, ROLE_KEYS, ROLE_PERMISSIONS, ROLE_SCOPE } from '../src/auth/permissions.js';
+import { signAccessToken } from '../src/auth/tokens.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { configureApp } from '../src/setup.js';
+import { MISMATCHED_USERS } from './helpers.js';
+
+
+describe('roles, permissions and user access', () => {
+  let app: INestApplication;
+  let db: DatabaseService;
+  const id: Record<string, string> = {};
+  const cookie: Record<string, string> = {};
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    configureApp(app);
+    await app.init();
+    db = app.get(DatabaseService);
+    await db.$executeRaw`TRUNCATE tenants, branches, users, user_roles, user_branches, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
+
+    id.a = (await db.tenant.create({ data: { name: 'A' } })).id;
+    id.b = (await db.tenant.create({ data: { name: 'B' } })).id;
+    id.a1 = (await db.branch.create({ data: { tenantId: id.a, name: 'A1' } })).id;
+    id.a2 = (await db.branch.create({ data: { tenantId: id.a, name: 'A2' } })).id;
+    id.b1 = (await db.branch.create({ data: { tenantId: id.b, name: 'B1' } })).id;
+    const people: Record<string, object> = {
+      super: { role: 'SUPER_ADMIN' },
+      adminA: { role: 'CLIENT_ADMIN', tenantId: id.a },
+      managerA1: { role: 'MANAGER', tenantId: id.a, branchId: id.a1 },
+      callerA1: { role: 'TELECALLER', tenantId: id.a, branchId: id.a1 },
+      callerA2: { role: 'TELECALLER', tenantId: id.a, branchId: id.a2 },
+      callerB1: { role: 'TELECALLER', tenantId: id.b, branchId: id.b1 },
+    };
+    for (const [key, data] of Object.entries(people)) {
+      const user = await db.user.create({
+        data: { name: key, email: `${key.toLowerCase()}@rbac.example.test`, passwordHash: 'x', ...data } as never,
+      });
+      id[key] = user.id;
+      cookie[key] = `access_token=${await signAccessToken(user.id, process.env.JWT_SECRET!)}`;
+    }
+  });
+
+  afterAll(() => app.close());
+
+  it('seeds exactly the code matrix', async () => {
+    const rows = await db.rolePermission.findMany();
+    const fromDb = Object.fromEntries(
+      ROLE_KEYS.map((r) => [r, rows.filter((x) => x.roleKey === r).map((x) => x.permissionKey).sort()]),
+    );
+    expect(fromDb).toEqual(Object.fromEntries(ROLE_KEYS.map((r) => [r, [...ROLE_PERMISSIONS[r]].sort()])));
+    expect((await db.permission.findMany()).map((p) => p.key).sort()).toEqual([...PERMISSION_KEYS].sort());
+    expect(Object.fromEntries((await db.accessRole.findMany()).map((r) => [r.key, r.scope]))).toEqual(ROLE_SCOPE);
+  });
+
+  it('copies every new user into user_roles and user_branches', async () => {
+    expect(await db.userRole.findUnique({ where: { userId: id.callerA1 } })).toMatchObject({ roleKey: 'TELECALLER', tenantId: id.a });
+    expect(await db.userRole.findUnique({ where: { userId: id.super } })).toMatchObject({ roleKey: 'SUPER_ADMIN', tenantId: null });
+    expect(await db.userBranch.findMany({ where: { userId: id.callerA1 } })).toEqual([
+      expect.objectContaining({ branchId: id.a1, tenantId: id.a }),
+    ]);
+    expect(await db.userBranch.count({ where: { userId: id.adminA } })).toBe(0);
+  });
+
+  it('follows role and branch changes, including by plain SQL, keeping one branch', async () => {
+    await db.$executeRaw`UPDATE users SET branch_id = ${id.a2}::uuid WHERE id = ${id.callerA1}::uuid`;
+    expect((await db.userBranch.findMany({ where: { userId: id.callerA1 } })).map((b) => b.branchId)).toEqual([id.a2]);
+    await db.$executeRaw`UPDATE users SET role = 'MANAGER' WHERE id = ${id.callerA1}::uuid`;
+    expect((await db.userRole.findUniqueOrThrow({ where: { userId: id.callerA1 } })).roleKey).toBe('MANAGER');
+  });
+
+  it("refuses another client's branch and a role in the wrong place", async () => {
+    await expect(
+      db.userBranch.create({ data: { userId: id.callerA1, branchId: id.b1, tenantId: id.a } }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+    await expect(
+      db.$executeRaw`UPDATE user_roles SET tenant_id = ${id.a}::uuid WHERE user_id = ${id.super}::uuid`,
+    ).rejects.toThrow('user_roles_tenant_matches_role');
+    await expect(
+      db.$executeRaw`UPDATE user_roles SET tenant_id = NULL WHERE user_id = ${id.adminA}::uuid`,
+    ).rejects.toThrow('user_roles_tenant_matches_role');
+  });
+
+  it('keeps old and new data in agreement for every user', async () => {
+    expect(await db.$queryRawUnsafe(MISMATCHED_USERS)).toEqual([]);
+  });
+});

@@ -25,7 +25,7 @@ describe('database rules', () => {
   }
 
   beforeAll(async () => {
-    await db.$executeRaw`TRUNCATE tenants, branches, users, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
+    await db.$executeRaw`TRUNCATE tenants, branches, users, user_roles, user_branches, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
     a = await client('a');
     b = await client('b');
   });

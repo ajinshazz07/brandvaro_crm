@@ -35,7 +35,7 @@ describe('leads', () => {
     configureApp(app);
     await app.init();
     db = app.get(DatabaseService);
-    await db.$executeRaw`TRUNCATE tenants, branches, users, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
+    await db.$executeRaw`TRUNCATE tenants, branches, users, user_roles, user_branches, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
 
     id.a = (await db.tenant.create({ data: { name: 'A', timeZone: 'Asia/Kolkata' } })).id;
     id.b = (await db.tenant.create({ data: { name: 'B' } })).id;

@@ -5,6 +5,7 @@ import { AppModule } from '../src/app.module.js';
 import { signAccessToken } from '../src/auth/tokens.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { configureApp } from '../src/setup.js';
+import { MISMATCHED_USERS } from './helpers.js';
 
 type Row = { id: string; tenantId: string | null; branchId?: string | null; email?: string };
 
@@ -30,7 +31,7 @@ describe('clients, branches and users', () => {
     configureApp(app);
     await app.init();
     db = app.get(DatabaseService);
-    await db.$executeRaw`TRUNCATE tenants, branches, users, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
+    await db.$executeRaw`TRUNCATE tenants, branches, users, user_roles, user_branches, refresh_tokens, leads, lead_activities, follow_ups, audit_logs CASCADE`;
 
     const tenant = async (name: string) => (await db.tenant.create({ data: { name } })).id;
     const branch = async (tenantId: string, name: string) => (await db.branch.create({ data: { tenantId, name } })).id;
@@ -163,5 +164,9 @@ describe('clients, branches and users', () => {
     }
     expect(JSON.stringify(logs)).not.toMatch(/password/i);
     expect(logs.find((l) => l.action === 'user.create')).toMatchObject({ actorId: id.adminA, tenantId: id.a });
+  });
+
+  it('keeps user_roles and user_branches in step with users after API changes', async () => {
+    expect(await db.$queryRawUnsafe(MISMATCHED_USERS)).toEqual([]);
   });
 });
