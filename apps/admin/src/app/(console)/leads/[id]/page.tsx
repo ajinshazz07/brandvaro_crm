@@ -99,18 +99,18 @@ async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] 
       </div>
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-6">
-          <dl className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
+          <dl className="rounded-lg border border-border bg-card p-5 text-sm">
             {facts.map(([label, value]) => (
               <div key={label} className="flex justify-between gap-4 py-1.5">
-                <dt className="text-slate-500">{label}</dt>
+                <dt className="text-muted-foreground">{label}</dt>
                 <dd className="text-right font-medium">{value}</dd>
               </div>
             ))}
           </dl>
 
           {me.role === "TELECALLER" && !lead.assigneeId && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <p className="mb-3 text-sm text-slate-600">This lead is not assigned yet. Take it to start working on it.</p>
+            <div className="rounded-lg border border-border bg-card p-5">
+              <p className="mb-3 text-sm text-muted-foreground">This lead is not assigned yet. Take it to start working on it.</p>
               <ActionButton path={`/leads/${lead.id}/claim`} label="Take this lead" />
             </div>
           )}
@@ -132,21 +132,21 @@ async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] 
           {assign?.data && <CreateForm title="Assign" path={`/leads/${lead.id}/assign`} submitLabel="Save assignment" fields={assign.data} />}
 
           {canManage && closed && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <p className="mb-3 text-sm text-slate-600">This lead is closed. Reopen it to work on it again.</p>
+            <div className="rounded-lg border border-border bg-card p-5">
+              <p className="mb-3 text-sm text-muted-foreground">This lead is closed. Reopen it to work on it again.</p>
               <ActionButton path={`/leads/${lead.id}/reopen`} label="Reopen lead" confirmText={`Reopen ${lead.name}?`} />
             </div>
           )}
         </div>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section className="rounded-lg border border-border bg-card p-5">
           <h2 className="mb-3 text-sm font-semibold">Activity timeline</h2>
-          <ol className="space-y-4 border-l border-slate-200 pl-4 text-sm">
+          <ol className="space-y-4 border-l border-border pl-4 text-sm">
             {lead.activities.map((a) => (
               <li key={a.id}>
                 <p className="font-medium">{describe(a, tz)}</p>
-                {a.note && <p className="mt-0.5 whitespace-pre-wrap text-slate-700">{a.note}</p>}
-                <p className="text-xs text-slate-500">{a.actor?.name ?? "System"} · {formatWhen(a.createdAt, tz)}</p>
+                {a.note && <p className="mt-0.5 whitespace-pre-wrap text-foreground/80">{a.note}</p>}
+                <p className="text-xs text-muted-foreground">{a.actor?.name ?? "System"} · {formatWhen(a.createdAt, tz)}</p>
               </li>
             ))}
           </ol>
@@ -159,7 +159,7 @@ async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] 
 export default function LeadPage({ params }: PageProps<"/leads/[id]">) {
   return (
     <>
-      <Link href="/leads" className="mb-4 inline-block text-sm text-slate-600 hover:underline">← All leads</Link>
+      <Link href="/leads" className="mb-4 inline-block text-sm text-muted-foreground hover:underline">← All leads</Link>
       <Suspense fallback={<Loading />}><Details params={params} /></Suspense>
     </>
   );

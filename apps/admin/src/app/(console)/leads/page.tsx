@@ -68,7 +68,7 @@ async function Inbox({ searchParams }: { searchParams: Search }) {
             key={v.id}
             href={href(v.id, q)}
             aria-current={v.id === view ? "page" : undefined}
-            className={`rounded-full border px-3 py-1 text-sm ${v.id === view ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white hover:border-slate-900"}`}
+            className={`rounded-full border px-3 py-1 text-sm ${v.id === view ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card hover:border-primary"}`}
           >
             {v.label}
           </Link>
@@ -76,14 +76,14 @@ async function Inbox({ searchParams }: { searchParams: Search }) {
       </nav>
       <form action="/leads" className="flex gap-2">
         {view !== "all" && <input type="hidden" name="view" value={view} />}
-        <input name="q" defaultValue={q} placeholder="Search by name or phone" aria-label="Search leads" className="w-full max-w-sm rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" />
-        <button type="submit" className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm">Search</button>
+        <input name="q" defaultValue={q} placeholder="Search by name or phone" aria-label="Search leads" className="w-full max-w-sm rounded-md border border-input bg-card px-3 py-2 text-sm" />
+        <button type="submit" className="rounded-md border border-input bg-card px-4 py-2 text-sm">Search</button>
       </form>
       <LeadTable leads={leads} showClient={me.role === "SUPER_ADMIN"} empty={q ? "No leads match that search." : "No leads here."} />
       {pages > 1 && (
         <nav aria-label="Pages" className="flex items-center gap-4 text-sm">
           {page > 1 && <Link href={href(view, q, page - 1)} className="underline">Previous</Link>}
-          <span className="text-slate-600">Page {page} of {pages} · {total} leads</span>
+          <span className="text-muted-foreground">Page {page} of {pages} · {total} leads</span>
           {page < pages && <Link href={href(view, q, page + 1)} className="underline">Next</Link>}
         </nav>
       )}

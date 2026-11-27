@@ -1,9 +1,10 @@
 "use client";
 
 import { type FormEvent, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { authPost, nextPath, refreshSession } from "@/lib/session";
-
-const field = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2";
 
 export function LoginForm() {
   const [notice, setNotice] = useState("");
@@ -36,13 +37,19 @@ export function LoginForm() {
   }
 
   return (
-    <form method="post" className="space-y-4 text-sm font-medium" onSubmit={signIn}>
-      <label className="block">Email<input name="email" type="email" autoComplete="username" required className={field} /></label>
-      <label className="block">Password<input name="password" type="password" autoComplete="current-password" required className={field} /></label>
-      <button type="submit" disabled={busy} className="w-full rounded-md bg-slate-900 py-2.5 text-white disabled:opacity-60">
+    <form method="post" className="space-y-4" onSubmit={signIn}>
+      <div className="space-y-1.5">
+        <Label htmlFor="email">Email</Label>
+        <Input id="email" name="email" type="email" autoComplete="username" required />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="password">Password</Label>
+        <Input id="password" name="password" type="password" autoComplete="current-password" required />
+      </div>
+      <Button type="submit" disabled={busy} className="w-full" size="lg">
         {busy ? "Signing in…" : "Sign in"}
-      </button>
-      <p role="alert" className="text-xs text-amber-800">{notice}</p>
+      </Button>
+      <p role="alert" className="min-h-4 text-sm text-destructive">{notice}</p>
     </form>
   );
 }

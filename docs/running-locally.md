@@ -39,6 +39,8 @@ Run `npm run doctor` first. It names the problem and the fix.
 | A screen | `apps/admin/src/app/(console)/<name>/page.tsx` |
 | The sidebar menu | `apps/admin/src/components/Nav.tsx` |
 | Shared table, badges, headings | `apps/admin/src/components/ui.tsx` |
+| Colours and theme | `apps/admin/src/app/globals.css` (see `apps/admin/README.md`) |
+| shadcn/ui components | `apps/admin/src/components/ui/` |
 | Integrations sample data | `apps/admin/src/lib/sample-data.ts` |
 | How screens get data | `apps/admin/src/lib/api.ts` |
 | An API endpoint | `apps/api/src/` |

@@ -14,8 +14,8 @@ async function Overview() {
     <>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         {viewsFor(me.role).map((v) => (
-          <Link key={v.id} href={v.id === "all" ? "/leads" : `/leads?view=${v.id}`} className="rounded-lg border border-slate-200 bg-white p-5 hover:border-slate-900">
-            <p className="text-sm text-slate-600">{v.label}</p>
+          <Link key={v.id} href={v.id === "all" ? "/leads" : `/leads?view=${v.id}`} className="rounded-lg border border-border bg-card p-5 hover:border-primary">
+            <p className="text-sm text-muted-foreground">{v.label}</p>
             <p className="mt-2 text-3xl font-semibold tabular-nums">{counts[v.id]}</p>
           </Link>
         ))}

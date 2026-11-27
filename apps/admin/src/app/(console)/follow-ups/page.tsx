@@ -19,7 +19,7 @@ async function Lists() {
     <>
       <h2 className="mb-3 text-lg font-semibold">Due today ({today.total})</h2>
       <LeadTable leads={byDue(today.leads)} showClient={showClient} empty="Nothing due today." />
-      <h2 className="mt-8 mb-3 text-lg font-semibold text-red-700">Missed ({missed.total})</h2>
+      <h2 className="mt-8 mb-3 text-lg font-semibold text-destructive">Missed ({missed.total})</h2>
       <LeadTable leads={byDue(missed.leads)} showClient={showClient} empty="No missed follow-ups." />
     </>
   );

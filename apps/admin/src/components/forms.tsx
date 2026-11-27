@@ -2,7 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { apiSend } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export type Field = {
   name: string;
@@ -16,9 +23,8 @@ export type Field = {
   options?: { value: string; label: string }[];
 };
 
-const input = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal";
+const fieldClass = "mt-1.5 w-full";
 
-/** Posts the fields to the API, then reloads the page's data. Empty fields are left out. */
 type FormProps = {
   title: string;
   path: string;
@@ -28,6 +34,7 @@ type FormProps = {
   openCreated?: { key: string; href: string };
 };
 
+/** Posts the fields to the API, then reloads the page's data. Empty fields are left out. */
 export function CreateForm({ title, path, fields, submitLabel, openCreated }: FormProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -55,40 +62,48 @@ export function CreateForm({ title, path, fields, submitLabel, openCreated }: Fo
   }
 
   return (
-    <form onSubmit={submit} className="rounded-lg border border-slate-200 bg-white p-5">
-      <h2 className="mb-4 font-semibold">{title}</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {fields.map((f) => (
-          <label key={f.name} className="block text-sm font-medium">
-            {f.label}
-            {f.options ? (
-              <select name={f.name} required={f.required} defaultValue={f.defaultValue ?? ""} className={input}>
-                <option value="" disabled={f.required}>{f.required ? "Choose…" : "None"}</option>
-                {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            ) : f.type === "textarea" ? (
-              <textarea name={f.name} required={f.required} defaultValue={f.defaultValue} rows={3} className={input} />
-            ) : (
-              <input
-                name={f.name}
-                type={f.type ?? "text"}
-                required={f.required}
-                minLength={f.minLength}
-                defaultValue={f.defaultValue}
-                autoComplete={f.type === "password" ? "new-password" : "off"}
-                className={input}
-              />
-            )}
-            {f.hint && <span className="mt-1 block text-xs font-normal text-slate-500">{f.hint}</span>}
-          </label>
-        ))}
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
-          {busy ? "Saving…" : submitLabel}
-        </button>
-        <p role="status" className={`text-sm ${notice?.ok ? "text-emerald-700" : "text-red-700"}`}>{notice?.text}</p>
-      </div>
+    <form onSubmit={submit}>
+      <Card>
+        <CardHeader>
+          <h2 className="font-heading text-base leading-snug font-medium">{title}</h2>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {fields.map((f) => {
+              const id = `${path}-${f.name}`;
+              return (
+                <div key={f.name} className={cn(f.type === "textarea" && "sm:col-span-2")}>
+                  <Label htmlFor={id}>{f.label}</Label>
+                  {f.options ? (
+                    <NativeSelect id={id} name={f.name} required={f.required} defaultValue={f.defaultValue ?? ""} className={fieldClass}>
+                      <NativeSelectOption value="" disabled={f.required}>{f.required ? "Choose…" : "None"}</NativeSelectOption>
+                      {f.options.map((o) => <NativeSelectOption key={o.value} value={o.value}>{o.label}</NativeSelectOption>)}
+                    </NativeSelect>
+                  ) : f.type === "textarea" ? (
+                    <Textarea id={id} name={f.name} required={f.required} defaultValue={f.defaultValue} rows={3} className={fieldClass} />
+                  ) : (
+                    <Input
+                      id={id}
+                      name={f.name}
+                      type={f.type ?? "text"}
+                      required={f.required}
+                      minLength={f.minLength}
+                      defaultValue={f.defaultValue}
+                      autoComplete={f.type === "password" ? "new-password" : "off"}
+                      className={fieldClass}
+                    />
+                  )}
+                  {f.hint && <p className="mt-1.5 text-xs text-muted-foreground">{f.hint}</p>}
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : submitLabel}</Button>
+            <p role="status" className={cn("text-sm", notice?.ok ? "text-emerald-700" : "text-destructive")}>{notice?.text}</p>
+          </div>
+        </CardContent>
+      </Card>
     </form>
   );
 }
@@ -108,9 +123,9 @@ export function ActionButton({ path, label, confirmText }: { path: string; label
   }
 
   return (
-    <button type="button" onClick={run} disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+    <Button type="button" onClick={run} disabled={busy}>
       {busy ? "Working…" : label}
-    </button>
+    </Button>
   );
 }
 
@@ -128,8 +143,8 @@ export function ActiveToggle({ path, active, name, warning }: { path: string; ac
   }
 
   return (
-    <button type="button" onClick={toggle} disabled={busy} className="text-sm text-slate-600 underline hover:text-slate-900 disabled:opacity-60">
+    <Button type="button" variant="outline" size="sm" onClick={toggle} disabled={busy}>
       {active ? "Deactivate" : "Activate"}
-    </button>
+    </Button>
   );
 }

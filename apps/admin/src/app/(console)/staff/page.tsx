@@ -51,7 +51,7 @@ async function Content() {
         <Table head={["Name", "Role", ...(isSuper ? ["Client"] : []), "Branch", "Status", ""]}>
           {users.map((u) => (
             <tr key={u.id}>
-              <td><span className="font-medium">{u.name}</span><div className="text-xs text-slate-500">{u.email}</div></td>
+              <td><span className="font-medium">{u.name}</span><div className="text-xs text-muted-foreground">{u.email}</div></td>
               <td>{ROLE_LABEL[u.role]}</td>
               {isSuper && <td>{u.tenant?.name ?? "—"}</td>}
               <td>{u.branch?.name ?? "—"}</td>

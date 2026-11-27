@@ -1,6 +1,8 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
 import { authPost, refreshSession } from "@/lib/session";
 
 /** Keeps the 15-minute access token fresh while the console is open, and signs out. */
@@ -23,8 +25,8 @@ export function Session() {
   }
 
   return (
-    <button type="button" onClick={signOut} className="text-sm text-slate-600 hover:underline">
-      Sign out
-    </button>
+    <Button variant="ghost" size="sm" onClick={signOut} className="justify-start px-2 text-muted-foreground">
+      <LogOut /> Sign out
+    </Button>
   );
 }
