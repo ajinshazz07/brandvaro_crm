@@ -14,7 +14,7 @@ import { configureApp } from '../src/setup.js';
 const X = randomUUID();
 
 /** Every protected route and the permission it needs, from the phase 3 design. */
-const ROUTES: [method: 'get' | 'post' | 'patch', path: string, permission: PermissionKey][] = [
+const ROUTES: [method: 'get' | 'post' | 'patch' | 'delete', path: string, permission: PermissionKey][] = [
   ['get', '/tenants', 'client.view'],
   ['post', '/tenants', 'client.manage'],
   ['patch', `/tenants/${X}`, 'client.manage'],
@@ -33,6 +33,7 @@ const ROUTES: [method: 'get' | 'post' | 'patch', path: string, permission: Permi
   ['post', `/leads/${X}/assign`, 'lead.assign'],
   ['post', `/leads/${X}/claim`, 'lead.claim'],
   ['post', `/leads/${X}/reopen`, 'lead.reopen'],
+  ['delete', `/leads/${X}`, 'lead.delete'],
 ];
 
 /** A base class whose route is inherited, to check the coverage test walks the class chain. */

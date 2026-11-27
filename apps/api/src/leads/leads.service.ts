@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { assertBranchAccess } from '../auth/branch-access.js';
 import type { AuthUser } from '../auth/decorators.js';
-import { isUniqueViolation } from '../common/audit.js';
+import { audit, isUniqueViolation } from '../common/audit.js';
 import { dayBounds } from '../common/time.js';
 import { plain } from '../common/transforms.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -59,15 +59,22 @@ const changedMeanwhile = () => new ConflictException('This lead changed meanwhil
  * ones in their branch, which they may claim.
  */
 export function leadScope(user: AuthUser, tenantId?: string): Prisma.LeadWhereInput {
+  // Deleted leads are hidden from everyone, everywhere this filter is used.
+  const live = { deletedAt: null };
   switch (user.role) {
     case 'SUPER_ADMIN':
-      return tenantId ? { tenantId } : {};
+      return tenantId ? { ...live, tenantId } : live;
     case 'CLIENT_ADMIN':
-      return { tenantId: user.tenantId! };
+      return { ...live, tenantId: user.tenantId! };
     case 'MANAGER':
-      return { tenantId: user.tenantId!, branchId: { in: user.branchIds } };
+      return { ...live, tenantId: user.tenantId!, branchId: { in: user.branchIds } };
     case 'TELECALLER':
-      return { tenantId: user.tenantId!, branchId: { in: user.branchIds }, OR: [{ assigneeId: user.id }, { assigneeId: null }] };
+      return {
+        ...live,
+        tenantId: user.tenantId!,
+        branchId: { in: user.branchIds },
+        OR: [{ assigneeId: user.id }, { assigneeId: null }],
+      };
   }
 }
 
@@ -122,7 +129,7 @@ export class LeadsService {
     const phone = phoneOrFail(dto.phone);
     // Flagged, not refused: the same person can be a genuine new enquiry.
     const duplicates = await this.db.lead.findMany({
-      where: { tenantId, phone },
+      where: { tenantId, phone, deletedAt: null },
       select: { id: true, name: true, status: true },
       orderBy: { createdAt: 'desc' },
       take: 5,
@@ -184,7 +191,7 @@ export class LeadsService {
   async claim(user: AuthUser, id: string) {
     const claimed = await this.db.$transaction(async (tx) => {
       const { count } = await tx.lead.updateMany({
-        where: { id, tenantId: user.tenantId!, branchId: { in: user.branchIds }, assigneeId: null, status: 'NEW' },
+        where: { id, tenantId: user.tenantId!, branchId: { in: user.branchIds }, assigneeId: null, status: 'NEW', deletedAt: null },
         data: { assigneeId: user.id, status: 'ASSIGNED' },
       });
       if (count) await tx.leadActivity.create({ data: { tenantId: user.tenantId!, leadId: id, actorId: user.id, type: 'CLAIMED' } });
@@ -192,7 +199,9 @@ export class LeadsService {
     });
     if (!claimed) {
       // In their branch but taken: say so. Anywhere else: as if it did not exist.
-      const inBranch = await this.db.lead.count({ where: { id, tenantId: user.tenantId!, branchId: { in: user.branchIds } } });
+      const inBranch = await this.db.lead.count({
+        where: { id, tenantId: user.tenantId!, branchId: { in: user.branchIds }, deletedAt: null },
+      });
       if (!inBranch) throw new NotFoundException('Lead not found');
       throw new ConflictException('This lead is no longer available');
     }
@@ -242,6 +251,25 @@ export class LeadsService {
       throw isUniqueViolation(err) ? changedMeanwhile() : err;
     }
     return this.get(user, id);
+  }
+
+  /**
+   * Hides the lead from everyone; nothing is removed. Restored on request with
+   * `npm run restore-lead`. A second delete, or a race, answers 404.
+   */
+  async delete(user: AuthUser, id: string) {
+    const lead = await this.get(user, id);
+    const deleted = await this.db.$transaction(async (tx) => {
+      const { count } = await tx.lead.updateMany({
+        where: { id, deletedAt: null },
+        data: { deletedAt: new Date(), deletedById: user.id },
+      });
+      if (count === 0) return false;
+      await tx.leadActivity.create({ data: { tenantId: lead.tenantId, leadId: id, actorId: user.id, type: 'DELETED' } });
+      await audit(tx, user, 'lead.delete', { entity: 'lead', id, tenantId: lead.tenantId }, { name: lead.name });
+      return true;
+    });
+    if (!deleted) throw new NotFoundException('Lead not found');
   }
 
   /** Managers and admins only, so a closed sale cannot be quietly undone. */
@@ -330,7 +358,7 @@ function phoneOrFail(input: string) {
 /** Applies the change only if nobody else changed the lead since it was read. */
 async function guardedUpdate(tx: Tx, lead: Lead, data: Prisma.LeadUncheckedUpdateManyInput) {
   const { count } = await tx.lead.updateMany({
-    where: { id: lead.id, status: lead.status, assigneeId: lead.assigneeId, branchId: lead.branchId },
+    where: { id: lead.id, status: lead.status, assigneeId: lead.assigneeId, branchId: lead.branchId, deletedAt: null },
     data,
   });
   if (count === 0) throw changedMeanwhile();

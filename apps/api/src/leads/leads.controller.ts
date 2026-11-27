@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { type AuthUser, CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { AssignLeadDto, CreateLeadDto, LeadListQuery, OutcomeDto, ReopenDto, SummaryQuery, UpdateLeadDto } from './dto.js';
 import { LeadsService } from './leads.service.js';
@@ -36,6 +36,13 @@ export class LeadsController {
   @Patch(':id')
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateLeadDto) {
     return { lead: await this.leads.update(user, id, dto) };
+  }
+
+  @RequirePermission('lead.delete')
+  @Delete(':id')
+  @HttpCode(204)
+  async delete(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.leads.delete(user, id);
   }
 
   @RequirePermission('lead.assign')

@@ -87,7 +87,8 @@ model User {
   roleAssignment     UserRole?    @relation("UserRoleUser")
   tenantRoleRows     UserRole[]   @relation("UserRoleTenantUser")
   branchAssignments  UserBranch[]
-  assignedLeads Lead[]
+  assignedLeads Lead[] @relation("LeadAssignee")
+  deletedLeads  Lead[] @relation("LeadDeletedBy")
   followUps     FollowUp[]
   activities    LeadActivity[]
   auditLogs     AuditLog[]
@@ -123,12 +124,17 @@ model Lead {
   source     LeadSource
   externalId String?    @map("external_id")
   status     LeadStatus @default(NEW)
+  // Set together when the lead is deleted (hidden). Restore clears both. See leads_deleted_together.
+  deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  // Not client-scoped: a super admin, who has no client, can delete.
+  deletedById String?    @map("deleted_by_id") @db.Uuid
   createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   branch     Branch?        @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
-  assignee   User?          @relation(fields: [tenantId, assigneeId], references: [tenantId, id], onDelete: Restrict)
+  assignee   User?          @relation("LeadAssignee", fields: [tenantId, assigneeId], references: [tenantId, id], onDelete: Restrict)
+  deletedBy  User?          @relation("LeadDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
   activities LeadActivity[]
   followUps  FollowUp[]
 
