@@ -39,9 +39,17 @@ npm run typecheck && npm run lint && npm test && npm run test:e2e && npm run tes
 | `POST /api/auth/login` | `{ email, password }`; sets the cookies |
 | `POST /api/auth/refresh` | Swaps the refresh token for a new pair |
 | `POST /api/auth/logout` | Ends the sign-in |
-| `GET /api/auth/me` | The signed-in user |
+| `GET /api/auth/me` | The signed-in user, with `permissions` (sorted) and `branchIds` |
 
 - Every route requires sign-in unless marked `@Public()`. Limit by role with `@Roles(...)`.
+- `IdentifyGuard` builds the signed-in context (`AuthContext` in `src/auth/decorators.ts`) on every
+  request: user, role, client, branches and permissions, from `user_roles`, `role_permissions` and
+  `user_branches`. Nothing in it comes from the request. A user with no role assignment is treated
+  as signed out.
+- Roles and permissions are defined once in `src/auth/permissions.ts`. The database holds the same
+  matrix, seeded by migration, and `test/rbac.db-spec.ts` fails if they differ. To change the
+  matrix, change both in a new migration.
+- Route checks still use roles; switching them to permissions is the next RBAC phase.
 - Cookies are HTTP-only, SameSite=Lax, and Secure on staging and production.
 - Access tokens last 15 minutes. A sign-in lasts 7 days; refresh tokens are single use.
 - Deactivating a user or client takes effect on their next request.

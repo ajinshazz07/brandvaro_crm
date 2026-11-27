@@ -1,6 +1,7 @@
 # Database design, first release
 
-Status: **approved** on 27 November 2026 and built in the first migration.
+Status: **approved** on 27 November 2026 and built in the first migration. Roles and permissions
+were added by the `rbac_tables` migration (see below).
 
 Decided on 27 November 2026: built from scratch with no old data to migrate; no mobile app for
 now; no customer or task management in the first release.
@@ -24,6 +25,24 @@ now; no customer or task management in the first release.
 | `lead_activities` | tenant_id, lead_id, actor_id, type, note, data, created_at | Append-only; index (lead_id, created_at) |
 | `follow_ups` | tenant_id, lead_id, assignee_id, due_at, completed_at, outcome | One open follow-up per lead |
 | `audit_logs` | tenant_id, actor_id, action, entity, entity_id, data, ip, created_at | Append-only; index (tenant_id, created_at) |
+
+## Roles and permissions
+
+Added by migration `rbac_tables`. Design: `docs/superpowers/specs/2026-11-27-rbac-phase-1-2-design.md`.
+
+| Table | Columns | Keys and rules |
+|---|---|---|
+| `roles` | key (text PK), name, scope (`GLOBAL`, `TENANT`, `BRANCH`, `OWN`) | Four rows, seeded |
+| `permissions` | key (text PK, e.g. `lead.assign`), description | Fifteen rows, seeded |
+| `role_permissions` | role_key, permission_key | PK on both; seeded from `src/auth/permissions.ts` |
+| `user_roles` | user_id (PK), role_key, tenant_id | Empty tenant_id only for a super admin; FK (tenant_id, user_id) to users |
+| `user_branches` | user_id, branch_id, tenant_id | PK (user_id, branch_id); FKs keep user and branch in the same client |
+
+**Transition.** `users.role` and `users.branch_id` remain. The trigger `users_sync_access` copies
+every change to them into `user_roles` and `user_branches` in the same transaction. A later
+**contract migration** will drop those two columns, the `Role` enum and the trigger, once no code
+reads them. The trigger must go before any user is given more than one branch, because it keeps
+only the branch in `users.branch_id`.
 
 Enumerations:
 
