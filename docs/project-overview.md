@@ -3,6 +3,15 @@
 Source: *Auto Lead Pro — Development Timetable & Project Execution Plan*, prepared for
 Brandvaro Innovations Pvt. Ltd.
 
+## Decisions of 27 November 2026
+
+These override the plan summarised below where they differ.
+
+- The product is built from scratch. No old application data is migrated.
+- No mobile app for now. The web console must work well on phones.
+- No customer or task management in the first release.
+- Hosting is not decided.
+
 ## What it is
 
 A **multi-tenant lead management CRM** for sales teams that work leads by phone.
