@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { Env } from '../config/env.js';
 import { DatabaseService } from '../database/database.service.js';
-import type { AuthUser } from './decorators.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import type { AuthContext } from './decorators.js';
+import type { PermissionKey, RoleKey } from './permissions.js';
 import { verifyPassword } from './password.js';
 import { hashRefreshToken, newRefreshToken, REFRESH_SECONDS, signAccessToken } from './tokens.js';
 
@@ -18,6 +20,18 @@ const userFields = {
   branchId: true,
 } as const;
 
+/** Role, permissions and branches come from user_roles, role_permissions and user_branches. */
+const contextFields = {
+  id: true,
+  name: true,
+  email: true,
+  tenantId: true,
+  roleAssignment: {
+    select: { roleKey: true, role: { select: { permissions: { select: { permissionKey: true } } } } },
+  },
+  branchAssignments: { select: { branchId: true }, orderBy: [{ createdAt: 'asc' }, { branchId: 'asc' }] },
+} satisfies Prisma.UserSelect;
+
 /** A user may sign in only while both their account and their client are active. */
 const isActive = { isActive: true, OR: [{ tenantId: null }, { tenant: { isActive: true } }] };
 
@@ -30,8 +44,21 @@ export class AuthService {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  findActiveUser(id: string): Promise<AuthUser | null> {
-    return this.db.user.findFirst({ where: { id, ...isActive }, select: userFields });
+  /** Null when the user or their client is inactive, or the user has no role assignment. */
+  async findActiveUser(id: string): Promise<AuthContext | null> {
+    const found = await this.db.user.findFirst({ where: { id, ...isActive }, select: contextFields });
+    if (!found?.roleAssignment) return null;
+    const branchIds = found.branchAssignments.map((b) => b.branchId);
+    return {
+      id: found.id,
+      name: found.name,
+      email: found.email,
+      role: found.roleAssignment.roleKey as RoleKey,
+      tenantId: found.tenantId,
+      branchIds,
+      branchId: branchIds[0] ?? null,
+      permissions: new Set(found.roleAssignment.role.permissions.map((p) => p.permissionKey as PermissionKey)),
+    };
   }
 
   async login(email: string, password: string, ip?: string) {
@@ -104,7 +131,12 @@ export class AuthService {
 
   private audit(
     action: string,
-    { user, entity = 'user', data, ip }: { user?: AuthUser; entity?: string; data?: { email: string }; ip?: string },
+    {
+      user,
+      entity = 'user',
+      data,
+      ip,
+    }: { user?: { id: string; tenantId: string | null }; entity?: string; data?: { email: string }; ip?: string },
   ) {
     return this.db.auditLog.create({
       data: { action, entity, entityId: user?.id, actorId: user?.id, tenantId: user?.tenantId, data, ip },

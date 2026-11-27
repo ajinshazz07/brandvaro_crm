@@ -1,15 +1,27 @@
 import { createParamDecorator, type ExecutionContext, SetMetadata } from '@nestjs/common';
 import type { Role } from '../generated/prisma/enums.js';
+import type { PermissionKey, RoleKey } from './permissions.js';
 
-/** Who is signed in, read from the database on every request. */
-export type AuthUser = {
+/**
+ * Who is signed in, which client they act for, their branches and what they may
+ * do. Built by IdentifyGuard from the database on every request, never from the
+ * request itself.
+ */
+export type AuthContext = {
   id: string;
   name: string;
   email: string;
-  role: Role;
+  role: RoleKey;
+  /** Empty only for a super admin. */
   tenantId: string | null;
+  branchIds: string[];
+  /** The first of branchIds. Kept while code still expects one branch per user. */
   branchId: string | null;
+  permissions: ReadonlySet<PermissionKey>;
 };
+
+/** The older name, kept so existing code compiles. */
+export type AuthUser = AuthContext;
 
 export const IS_PUBLIC = 'isPublic';
 export const ROLES = 'roles';

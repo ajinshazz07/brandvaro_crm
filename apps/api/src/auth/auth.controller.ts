@@ -60,7 +60,8 @@ export class AuthController {
   @SkipThrottle()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
-    return { user };
+    // A Set would serialise as {}.
+    return { user: { ...user, permissions: [...user.permissions].sort() } };
   }
 
   private setCookies(res: Response, { accessToken, refreshToken, refreshExpiresAt }: Session) {

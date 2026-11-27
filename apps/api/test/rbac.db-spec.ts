@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PERMISSION_KEYS, ROLE_KEYS, ROLE_PERMISSIONS, ROLE_SCOPE } from '../src/auth/permissions.js';
 import { signAccessToken } from '../src/auth/tokens.js';
@@ -13,6 +14,9 @@ describe('roles, permissions and user access', () => {
   let db: DatabaseService;
   const id: Record<string, string> = {};
   const cookie: Record<string, string> = {};
+  const as = (who: string) => ({
+    get: (path: string) => request(app.getHttpServer()).get(`/api${path}`).set('cookie', cookie[who]),
+  });
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -86,5 +90,26 @@ describe('roles, permissions and user access', () => {
 
   it('keeps old and new data in agreement for every user', async () => {
     expect(await db.$queryRawUnsafe(MISMATCHED_USERS)).toEqual([]);
+  });
+
+  // Signed-in context. These run last: they change users.
+
+  it('builds the context for each role', async () => {
+    const me = async (who: string) => (await as(who).get('/auth/me').expect(200)).body.user;
+    expect(await me('super')).toMatchObject({ role: 'SUPER_ADMIN', tenantId: null, branchIds: [], branchId: null });
+    expect((await me('super')).permissions).toEqual([...ROLE_PERMISSIONS.SUPER_ADMIN].sort());
+    expect(await me('managerA1')).toMatchObject({ role: 'MANAGER', tenantId: id.a, branchIds: [id.a1], branchId: id.a1 });
+    expect((await me('callerA2')).permissions).toEqual(['lead.claim', 'lead.create', 'lead.edit', 'lead.view']);
+    expect(JSON.stringify(await me('adminA'))).not.toMatch(/password|argon/i);
+  });
+
+  it('reads role and branches fresh on every request', async () => {
+    await db.user.update({ where: { id: id.callerA2 }, data: { role: 'MANAGER' } });
+    expect((await as('callerA2').get('/auth/me').expect(200)).body.user.permissions).toContain('lead.assign');
+  });
+
+  it('treats a user with no role assignment as signed out', async () => {
+    await db.userRole.delete({ where: { userId: id.callerB1 } });
+    await as('callerB1').get('/auth/me').expect(401);
   });
 });
