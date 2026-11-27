@@ -12,6 +12,11 @@ step(process.execPath, ["scripts/doctor.mjs"], "Not starting until the problems 
 console.log("\nStarting the database...");
 step("docker", ["compose", "up", "-d", "--wait"], "The database did not start. See: docker compose logs db");
 
+console.log("\nUpdating the database schema...");
+for (const script of ["db:generate", "db:deploy"]) {
+  step("npm", ["run", script, "--prefix", "apps/api"], "The database schema was not updated. Read the error above.");
+}
+
 const children = [];
 let stopping = false;
 function stop(code = 0) {

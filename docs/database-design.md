@@ -1,9 +1,9 @@
-# Database design, first release (proposal)
+# Database design, first release
 
-Status: **awaiting approval**. No migration or code has been written.
+Status: **approved** on 27 November 2026 and built in the first migration.
 
 Decided on 27 November 2026: built from scratch with no old data to migrate; no mobile app for
-now; no customer or task management in the first release. The role list is still a proposal.
+now; no customer or task management in the first release.
 
 ## Conventions
 
@@ -18,7 +18,7 @@ now; no customer or task management in the first release. The role list is still
 |---|---|---|
 | `tenants` | name, time_zone (default `Asia/Kolkata`), is_active | |
 | `branches` | tenant_id, name, is_active | Unique (tenant_id, name); unique (tenant_id, id) |
-| `users` | tenant_id, branch_id, name, email, password_hash, role, is_active | Unique lower(email); unique (tenant_id, id) |
+| `users` | tenant_id, branch_id, name, email, password_hash, role, is_active | Unique email, stored in lower case; unique (tenant_id, id) |
 | `refresh_tokens` | user_id, token_hash, family_id, expires_at, revoked_at | Unique token_hash; index user_id, family_id |
 | `leads` | tenant_id, branch_id, assignee_id, name, phone, email, source, external_id, status | Unique (tenant_id, source, external_id) |
 | `lead_activities` | tenant_id, lead_id, actor_id, type, note, data, created_at | Append-only; index (lead_id, created_at) |
@@ -43,8 +43,8 @@ Enumerations:
 - Phone numbers are stored in international format. A repeated phone number within a client is
   flagged, not rejected.
 
-Prisma's schema cannot express the check constraints, the lower(email) index or the
-"one open follow-up" partial index. These go as SQL in the migration file.
+Prisma's schema cannot express the check constraints or the two partial indexes on
+`follow_ups`. These go as SQL in the migration file.
 
 ## Indexes on leads
 
@@ -64,12 +64,12 @@ Prisma's schema cannot express the check constraints, the lower(email) index or 
 ## Impact
 
 - **Data:** none at risk. The database is empty.
-- **API:** adds Prisma, which replaces the current `pg` pool and the database health check.
+- **API:** adds Prisma, which replaces the earlier `pg` pool. The health check endpoints are unchanged.
 - **Console:** no change until screens are connected to the API.
 
 ## Security
 
-- Passwords are hashed with Argon2id. Only hashes of refresh tokens are stored.
+- Passwords will be hashed with Argon2id (with the login module). Only hashes of refresh tokens are stored.
 - Reusing a revoked refresh token revokes its whole family.
 - The API takes the tenant from the signed-in user, never from the request. Composite keys do
   not stop one client reading another's rows, so this needs its own tests.
