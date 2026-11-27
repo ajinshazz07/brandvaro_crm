@@ -1,0 +1,113 @@
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
+import type { Env } from '../config/env.js';
+import { DatabaseService } from '../database/database.service.js';
+import type { AuthUser } from './decorators.js';
+import { verifyPassword } from './password.js';
+import { hashRefreshToken, newRefreshToken, REFRESH_SECONDS, signAccessToken } from './tokens.js';
+
+export type Session = { accessToken: string; refreshToken: string; refreshExpiresAt: Date };
+
+const userFields = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  tenantId: true,
+  branchId: true,
+} as const;
+
+/** A user may sign in only while both their account and their client are active. */
+const isActive = { isActive: true, OR: [{ tenantId: null }, { tenant: { isActive: true } }] };
+
+const signInAgain = () => new UnauthorizedException('Please sign in again');
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  findActiveUser(id: string): Promise<AuthUser | null> {
+    return this.db.user.findFirst({ where: { id, ...isActive }, select: userFields });
+  }
+
+  async login(email: string, password: string, ip?: string) {
+    const address = email.trim().toLowerCase();
+    const found = await this.db.user.findFirst({
+      where: { email: address, ...isActive },
+      select: { ...userFields, passwordHash: true },
+    });
+
+    if (!(await verifyPassword(found?.passwordHash, password)) || !found) {
+      await this.audit('auth.login_failed', { entity: 'user', data: { email: address }, ip });
+      throw new UnauthorizedException('Email or password is wrong');
+    }
+
+    const { passwordHash: _, ...user } = found;
+    const session = await this.issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_SECONDS * 1000));
+    await this.audit('auth.login', { user, ip });
+    return { user, session };
+  }
+
+  /**
+   * Swaps a refresh token for a new one. A token that was already swapped means
+   * someone has a copy, so every token from that sign-in is revoked.
+   */
+  async refresh(token: string | undefined, ip?: string): Promise<Session> {
+    if (!token) throw signInAgain();
+    const stored = await this.db.refreshToken.findUnique({ where: { tokenHash: hashRefreshToken(token) } });
+    if (!stored || stored.expiresAt <= new Date()) throw signInAgain();
+
+    const user = await this.findActiveUser(stored.userId);
+    if (!user) throw signInAgain();
+
+    // Succeeds for one caller only, even if two arrive at the same moment.
+    const { count } = await this.db.refreshToken.updateMany({
+      where: { id: stored.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (count === 0) {
+      // Nothing left to revoke means the sign-in had already ended, which is not news.
+      const revoked = await this.revokeFamily(stored.familyId);
+      if (revoked.count > 0) await this.audit('auth.refresh_reused', { user, ip });
+      throw signInAgain();
+    }
+
+    // The expiry is not extended: a sign-in lasts seven days at most.
+    return this.issue(user.id, stored.familyId, stored.expiresAt);
+  }
+
+  async logout(token: string | undefined, ip?: string) {
+    if (!token) return;
+    const stored = await this.db.refreshToken.findUnique({ where: { tokenHash: hashRefreshToken(token) } });
+    if (!stored) return;
+    await this.revokeFamily(stored.familyId);
+    const user = await this.db.user.findUnique({ where: { id: stored.userId }, select: userFields });
+    if (user) await this.audit('auth.logout', { user, ip });
+  }
+
+  private async issue(userId: string, familyId: string, expiresAt: Date): Promise<Session> {
+    const refreshToken = newRefreshToken();
+    await this.db.refreshToken.create({
+      data: { userId, familyId, expiresAt, tokenHash: hashRefreshToken(refreshToken) },
+    });
+    const accessToken = await signAccessToken(userId, this.config.get('JWT_SECRET', { infer: true }));
+    return { accessToken, refreshToken, refreshExpiresAt: expiresAt };
+  }
+
+  private revokeFamily(familyId: string) {
+    return this.db.refreshToken.updateMany({ where: { familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+  }
+
+  private audit(
+    action: string,
+    { user, entity = 'user', data, ip }: { user?: AuthUser; entity?: string; data?: { email: string }; ip?: string },
+  ) {
+    return this.db.auditLog.create({
+      data: { action, entity, entityId: user?.id, actorId: user?.id, tenantId: user?.tenantId, data, ip },
+    });
+  }
+}

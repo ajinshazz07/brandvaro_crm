@@ -3,6 +3,8 @@ export type Env = {
   PORT: number;
   DATABASE_URL: string;
   CORS_ORIGINS: string[];
+  JWT_SECRET: string;
+  COOKIE_DOMAIN?: string;
 };
 
 const NODE_ENVS: Env['NODE_ENV'][] = ['development', 'test', 'staging', 'production'];
@@ -21,7 +23,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   const databaseUrl = typeof raw.DATABASE_URL === 'string' ? raw.DATABASE_URL : '';
   if (!/^postgres(ql)?:\/\//.test(databaseUrl)) errors.push('DATABASE_URL must be a postgresql:// connection string');
 
-  const origins = String(raw.CORS_ORIGINS ?? '')
+  const origins = (typeof raw.CORS_ORIGINS === 'string' ? raw.CORS_ORIGINS : '')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -29,6 +31,15 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     errors.push('CORS_ORIGINS must be a comma-separated list such as https://app.example.com');
   }
 
+  const jwtSecret = typeof raw.JWT_SECRET === 'string' ? raw.JWT_SECRET : '';
+  if (jwtSecret.length < 32) errors.push('JWT_SECRET must be a random value of at least 32 characters');
+
+  const cookieDomain = typeof raw.COOKIE_DOMAIN === 'string' && raw.COOKIE_DOMAIN ? raw.COOKIE_DOMAIN : undefined;
+
   if (errors.length) throw new Error(`Invalid environment:\n- ${errors.join('\n- ')}`);
-  return { NODE_ENV: nodeEnv, PORT: port, DATABASE_URL: databaseUrl, CORS_ORIGINS: origins };
+  return {
+    NODE_ENV: nodeEnv, PORT: port, DATABASE_URL: databaseUrl, CORS_ORIGINS: origins,
+    JWT_SECRET: jwtSecret,
+    COOKIE_DOMAIN: cookieDomain,
+  };
 }

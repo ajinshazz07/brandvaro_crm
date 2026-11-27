@@ -22,6 +22,10 @@ npm run setup   # first time
 npm run dev     # database + API + console at http://localhost:3000
 ```
 
+To sign in, create a super admin once, with the database running:
+`cd apps/api && npm run create-admin -- you@example.com "Your Name"`.
+Open the console as `localhost`, not `127.0.0.1`, or the sign-in cookie is not shared.
+
 Troubleshooting: [docs/running-locally.md](docs/running-locally.md).
 The mobile app runs separately: `cd apps/mobile && npm start`.
 

@@ -1,0 +1,68 @@
+import {
+  type CanActivate,
+  type ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import type { Request } from 'express';
+import type { Env } from '../config/env.js';
+import type { Role } from '../generated/prisma/enums.js';
+import { AuthService } from './auth.service.js';
+import { type AuthUser, IS_PUBLIC, ROLES } from './decorators.js';
+import { ACCESS_COOKIE, readAccessToken } from './tokens.js';
+
+type AuthRequest = Request & { user?: AuthUser };
+
+// The three guards run in this order: identify, rate limit, authorise.
+
+/** Notes who is calling. Never refuses; AccessGuard does that. */
+@Injectable()
+export class IdentifyGuard implements CanActivate {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  async canActivate(context: ExecutionContext) {
+    const req = context.switchToHttp().getRequest<AuthRequest>();
+    const token: unknown = req.cookies?.[ACCESS_COOKIE];
+    if (typeof token === 'string') {
+      const id = await readAccessToken(token, this.config.get('JWT_SECRET', { infer: true }));
+      if (id) req.user = (await this.auth.findActiveUser(id)) ?? undefined;
+    }
+    return true;
+  }
+}
+
+/**
+ * Counts signed-in requests per user and the rest per address. The console's
+ * server calls the API for many users from one address.
+ */
+@Injectable()
+export class UserThrottlerGuard extends ThrottlerGuard {
+  protected async getTracker(req: Record<string, any>): Promise<string> {
+    return (req as AuthRequest).user?.id ?? req.ip;
+  }
+}
+
+/** Requires a signed-in user unless the route is public, then checks the role. */
+@Injectable()
+export class AccessGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext) {
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+
+    const { user } = context.switchToHttp().getRequest<AuthRequest>();
+    if (!user) throw new UnauthorizedException('Please sign in');
+
+    const roles = this.reflector.getAllAndOverride<Role[]>(ROLES, targets);
+    if (roles && !roles.includes(user.role)) throw new ForbiddenException('Your role does not allow this');
+    return true;
+  }
+}

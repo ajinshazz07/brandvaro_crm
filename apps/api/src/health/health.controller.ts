@@ -1,7 +1,9 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
+import { Public } from '../auth/decorators.js';
 import { DatabaseService } from '../database/database.service.js';
 
+@Public()
 @SkipThrottle()
 @Controller('health')
 export class HealthController {

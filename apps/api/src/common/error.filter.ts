@@ -12,7 +12,8 @@ export class ErrorFilter implements ExceptionFilter {
 
   catch(error: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse<Response>();
-    const requestId = res.getHeader('x-request-id');
+    // Set by requestLog.
+    const requestId = res.getHeader('x-request-id') as string | undefined;
     const statusCode = statusOf(error);
 
     let body: object = { message: STATUS_CODES[statusCode] };

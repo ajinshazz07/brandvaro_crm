@@ -11,6 +11,11 @@ export default defineConfig({
     include: ['test/**/*.db-spec.ts'],
     globalSetup: ['test/db-setup.ts'],
     fileParallelism: false,
-    env: { DATABASE_URL: url },
+    env: {
+      NODE_ENV: 'test',
+      DATABASE_URL: url,
+      JWT_SECRET: 'test-only-secret-that-is-long-enough',
+      CORS_ORIGINS: 'http://console.test',
+    },
   },
 });

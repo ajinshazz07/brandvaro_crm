@@ -1,7 +1,8 @@
 import { validateEnv } from './env.js';
 
 const url = 'postgresql://u:p@localhost:5432/db';
-const base = { NODE_ENV: 'development', DATABASE_URL: url };
+const secret = 's'.repeat(32);
+const base = { NODE_ENV: 'development', DATABASE_URL: url, JWT_SECRET: secret };
 
 describe('validateEnv', () => {
   it('applies defaults', () => {
@@ -14,6 +15,11 @@ describe('validateEnv', () => {
 
   it('does not guess the environment', () => {
     expect(() => validateEnv({ DATABASE_URL: url })).toThrow('NODE_ENV');
+  });
+
+  it('rejects a missing or short signing secret', () => {
+    expect(() => validateEnv({ ...base, JWT_SECRET: undefined })).toThrow('JWT_SECRET');
+    expect(() => validateEnv({ ...base, JWT_SECRET: 'short' })).toThrow('JWT_SECRET');
   });
 
   it('rejects a bad port and environment together', () => {

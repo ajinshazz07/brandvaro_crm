@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { IsString } from 'class-validator';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
+import { Public } from '../src/auth/decorators.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { configureApp } from '../src/setup.js';
 
@@ -12,6 +13,7 @@ class EchoDto {
 }
 
 /** Exists only in this test, to exercise the shared request handling. */
+@Public()
 @Controller('probe')
 class ProbeController {
   @Post()

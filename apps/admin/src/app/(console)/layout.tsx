@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import { BackendStatus } from "@/components/BackendStatus";
 import { Nav } from "@/components/Nav";
+import { Session } from "@/components/Session";
 
 export default function ConsoleLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -13,7 +13,7 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
           <Suspense fallback={<p className="text-xs text-slate-500">Checking backend…</p>}>
             <BackendStatus />
           </Suspense>
-          <Link href="/login" className="text-sm text-slate-600 hover:underline">Sign out</Link>
+          <Session />
         </div>
       </aside>
       <div className="min-w-0 flex-1">

@@ -8,6 +8,7 @@ const step = (cmd, args, help) => {
   }
 };
 
+step(process.execPath, ["scripts/env.mjs"], "The .env files could not be prepared.");
 step(process.execPath, ["scripts/doctor.mjs"], "Not starting until the problems above are fixed.");
 console.log("\nStarting the database...");
 step("docker", ["compose", "up", "-d", "--wait"], "The database did not start. See: docker compose logs db");

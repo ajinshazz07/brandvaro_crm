@@ -32,6 +32,31 @@ npm run typecheck && npm run lint && npm test && npm run test:e2e && npm run tes
 | `prisma` | Schema and migrations |
 | `src/health` | Health checks |
 
+## Sign-in and roles
+
+| Endpoint | Does |
+|---|---|
+| `POST /api/auth/login` | `{ email, password }`; sets the cookies |
+| `POST /api/auth/refresh` | Swaps the refresh token for a new pair |
+| `POST /api/auth/logout` | Ends the sign-in |
+| `GET /api/auth/me` | The signed-in user |
+
+- Every route requires sign-in unless marked `@Public()`. Limit by role with `@Roles(...)`.
+- Cookies are HTTP-only, SameSite=Lax, and Secure on staging and production.
+- Access tokens last 15 minutes. A sign-in lasts 7 days; refresh tokens are single use.
+- Deactivating a user or client takes effect on their next request.
+- Role checks do not separate clients. Every query on client data must filter by the signed-in
+  user's `tenantId` (and branch or assignee where the role requires it), with a test.
+
+Create the first super admin (asks for a password of 12 or more characters):
+
+```bash
+npm run create-admin -- you@example.com "Your Name"
+```
+
+In production the console and API must be subdomains of one domain, with `COOKIE_DOMAIN` set to it.
+Not built: password reset and change, adding users (comes with user management), MFA.
+
 ## Request handling
 
 - Bodies and queries are checked against DTO classes (`class-validator`). Unknown fields are rejected.
@@ -60,4 +85,4 @@ Never edit a migration that has been applied elsewhere.
 
 ## Not built yet
 
-Login, roles and tenant permissions.
+Client, user and lead endpoints, and the tenant filtering that goes with them.
