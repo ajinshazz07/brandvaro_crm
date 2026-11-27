@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
+import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
-import { IS_PUBLIC, PERMISSION } from '../src/auth/decorators.js';
+import { IS_PUBLIC, PERMISSION, SESSION_ONLY } from '../src/auth/decorators.js';
 import { type PermissionKey, ROLE_KEYS, ROLE_PERMISSIONS } from '../src/auth/permissions.js';
 import { signAccessToken } from '../src/auth/tokens.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -35,8 +35,43 @@ const ROUTES: [method: 'get' | 'post' | 'patch', path: string, permission: Permi
   ['post', `/leads/${X}/reopen`, 'lead.reopen'],
 ];
 
-/** Routes about one's own session: signed in, no permission. */
-const SESSION_ROUTES = ['AuthController.me'];
+/** A base class whose route is inherited, to check the coverage test walks the class chain. */
+class BaseProbe {
+  @Get()
+  list() {
+    return [];
+  }
+}
+
+@Controller('inherited-probe')
+class InheritedProbeController extends BaseProbe {}
+
+/**
+ * Every route handler, including inherited ones, that declares neither @Public()
+ * nor @RequirePermission, as "Class.method". Fails on a controller it cannot read.
+ */
+function routesWithoutPermission(app: INestApplication): string[] {
+  const missing = new Set<string>();
+  for (const wrapper of app.get(DiscoveryService).getControllers()) {
+    const metatype = wrapper.metatype as (new (...args: never[]) => unknown) | null;
+    if (!metatype) throw new Error(`Cannot read controller ${String(wrapper.name)}`);
+    const seen = new Set<string>();
+    for (let proto = metatype.prototype as object; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+      for (const name of Object.getOwnPropertyNames(proto)) {
+        const handler = (proto as Record<string, unknown>)[name];
+        if (name === 'constructor' || seen.has(name) || typeof handler !== 'function') continue;
+        seen.add(name);
+        if (Reflect.getMetadata(PATH_METADATA, handler) === undefined) continue;
+        const declared = (key: string) => Reflect.getMetadata(key, handler) ?? Reflect.getMetadata(key, metatype);
+        if (!declared(IS_PUBLIC) && !declared(PERMISSION) && !declared(SESSION_ONLY)) {
+          missing.add(`${metatype.name}.${name}`);
+        }
+      }
+    }
+  }
+  return [...missing].sort();
+}
+
 
 describe('permission checks on routes', () => {
   let app: INestApplication;
@@ -81,19 +116,18 @@ describe('permission checks on routes', () => {
     }
   });
 
-  it('requires a permission on every route that is not public', () => {
-    const missing: string[] = [];
-    for (const { instance, metatype } of app.get(DiscoveryService).getControllers()) {
-      if (!instance || !metatype) continue;
-      const proto = Object.getPrototypeOf(instance) as Record<string, unknown>;
-      for (const name of Object.getOwnPropertyNames(proto)) {
-        const handler = proto[name];
-        if (name === 'constructor' || typeof handler !== 'function') continue;
-        if (Reflect.getMetadata(PATH_METADATA, handler) === undefined) continue;
-        const declared = (key: string) => Reflect.getMetadata(key, handler) ?? Reflect.getMetadata(key, metatype);
-        if (!declared(IS_PUBLIC) && !declared(PERMISSION)) missing.push(`${metatype.name}.${name}`);
-      }
-    }
-    expect(missing.sort()).toEqual(SESSION_ROUTES);
+  it('requires a permission, @Public() or @SessionOnly() on every route', () => {
+    expect(routesWithoutPermission(app)).toEqual([]);
+  });
+
+  it('also finds routes a controller inherits', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [DiscoveryModule],
+      controllers: [InheritedProbeController],
+    }).compile();
+    const probe = moduleRef.createNestApplication({ logger: false });
+    await probe.init();
+    expect(routesWithoutPermission(probe)).toEqual(['InheritedProbeController.list']);
+    await probe.close();
   });
 });

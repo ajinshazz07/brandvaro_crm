@@ -5,7 +5,7 @@ import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import type { CookieOptions, Request, Response } from 'express';
 import type { Env } from '../config/env.js';
 import { AuthService, type Session } from './auth.service.js';
-import { type AuthUser, CurrentUser, Public } from './decorators.js';
+import { type AuthUser, CurrentUser, Public, SessionOnly } from './decorators.js';
 import { ACCESS_COOKIE, ACCESS_SECONDS, REFRESH_COOKIE } from './tokens.js';
 
 export class LoginDto {
@@ -58,6 +58,7 @@ export class AuthController {
 
   // The console checks this on every page, including pages it loads ahead of time.
   @SkipThrottle()
+  @SessionOnly()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     // A Set would serialise as {}.

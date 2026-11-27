@@ -2,7 +2,7 @@ import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
-import { type AuthUser, CurrentUser, RequirePermission } from '../src/auth/decorators.js';
+import { type AuthUser, CurrentUser, RequirePermission, SessionOnly } from '../src/auth/decorators.js';
 import { hashPassword } from '../src/auth/password.js';
 import { signAccessToken } from '../src/auth/tokens.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -11,9 +11,16 @@ import { configureApp } from '../src/setup.js';
 /** Exists only in this test, to exercise the guards. */
 @Controller('probe')
 class ProbeController {
+  @SessionOnly()
   @Get('any')
   any(@CurrentUser() user: AuthUser) {
     return { tenantId: user.tenantId };
+  }
+
+  // Declares nothing: must be refused, not open to every signed-in user.
+  @Get('undeclared')
+  undeclared() {
+    return { open: true };
   }
 
   // Held only by super admins and client admins.
@@ -131,6 +138,7 @@ describe('authentication', () => {
     const cookie = pick(await login(), 'access_token');
     await http().get('/api/probe/any').set('cookie', cookie).expect(200, { tenantId: ids.tenant });
     await http().get('/api/probe/admins').set('cookie', cookie).expect(403);
+    await http().get('/api/probe/undeclared').set('cookie', cookie).expect(403);
   });
 
   it('refuses changes requested from an unlisted origin', async () => {

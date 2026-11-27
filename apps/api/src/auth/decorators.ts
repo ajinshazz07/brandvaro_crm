@@ -24,12 +24,16 @@ export type AuthUser = AuthContext;
 
 export const IS_PUBLIC = 'isPublic';
 export const PERMISSION = 'permission';
+export const SESSION_ONLY = 'sessionOnly';
 
 /** Opens a route to visitors. Every other route requires a signed-in user. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
-/** The permission a route needs. Every route that is not @Public() declares one (tested). */
+/** The permission a route needs. A signed-in route without one is refused. */
 export const RequirePermission = (permission: PermissionKey) => SetMetadata(PERMISSION, permission);
+
+/** Any signed-in user, no permission: only for routes about the caller's own session. */
+export const SessionOnly = () => SetMetadata(SESSION_ONLY, true);
 
 export const CurrentUser = createParamDecorator(
   (_: unknown, context: ExecutionContext) => context.switchToHttp().getRequest<{ user: AuthUser }>().user,
