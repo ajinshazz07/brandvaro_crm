@@ -28,6 +28,11 @@ describe('Health (e2e)', () => {
   it('reports the process is running', () =>
     request(app.getHttpServer()).get('/api/health').expect(200, { status: 'ok' }));
 
+  it('does not advertise the server software', async () => {
+    const res = await request(app.getHttpServer()).get('/api/health');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+
   it('is ready when the database is up', () => {
     databaseUp = true;
     return request(app.getHttpServer()).get('/api/health/ready').expect(200, { status: 'ok', database: 'up' });
