@@ -13,7 +13,7 @@
 ## How the pieces connect
 
 ```
-Browser -> Console (Next.js, :3000) -> API (NestJS, :4000) -> PostgreSQL (Docker, :5432)
+Browser -> Console (Next.js, :3000) -> API (NestJS, :4000) -> PostgreSQL (Docker, :5433)
 ```
 Today the console only asks the API whether it is healthy (the dot in the sidebar).
 Everything else on screen is sample data from `apps/admin/src/lib/sample-data.ts`.
@@ -27,6 +27,7 @@ Run `npm run doctor` first. It names the problem and the fix.
 | `Port ... free` FAIL | An earlier run is still going | `lsof -i :3000` shows the process; `kill <PID>` |
 | Red dot: "API not reachable" | The API is not running | Read the `[api]` lines in the terminal |
 | Red dot: "database down" | PostgreSQL stopped | `docker compose up -d` |
+| `role "crm" does not exist` | The API reached a different PostgreSQL | `DATABASE_URL` must use `127.0.0.1:5433` |
 | `Invalid environment` | Wrong value in `apps/api/.env` | Compare with `.env.example` |
 | `Cannot find module` | Packages missing after a pull | `npm run setup` |
 | Odd Next.js errors after moving files | Stale cache | Stop, `rm -rf apps/admin/.next`, start again |
