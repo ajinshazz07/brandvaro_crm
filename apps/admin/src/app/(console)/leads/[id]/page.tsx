@@ -1,23 +1,96 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Loading, SampleNotice, StatusBadge } from "@/components/ui";
-import { branchName, getLead, staffName } from "@/lib/data";
+import { ActionButton, CreateForm, type Field } from "@/components/forms";
+import { ErrorNotice, Loading, StatusBadge } from "@/components/ui";
+import { apiGet, getMe, load } from "@/lib/api";
+import type { ApiActivity, ApiBranch, ApiLeadDetail, ApiUser, Me } from "@/lib/api-types";
+import { formatPhone, formatWhen } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Lead details" };
 
-async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] }) {
-  const lead = await getLead((await params).id);
-  if (!lead) notFound();
-  const facts = [
-    ["Phone", lead.phone],
-    ["Source", lead.source],
-    ["Branch", branchName(lead.branchId)],
-    ["Assigned to", staffName(lead.assigneeId)],
-    ["Received", lead.createdOn],
-    ["Follow-up", lead.followUpOn ?? "—"],
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+function describe(a: ApiActivity, timeZone: string): React.ReactNode {
+  const d = a.data ?? {};
+  switch (a.type) {
+    case "CREATED": return "Lead added";
+    case "ASSIGNED": return `Assigned to ${text(d.assignee) || "nobody"} (${text(d.branch) || "needs routing"})`;
+    case "CLAIMED": return "Taken";
+    case "NOTE": return "Note";
+    case "FOLLOW_UP": return `Follow-up set for ${d.dueAt ? formatWhen(text(d.dueAt), timeZone) : "later"}`;
+    case "SOLD": return "Marked sold";
+    case "LOST": return "Marked lost";
+    case "REOPENED": return "Reopened";
+    case "EDITED": return "Details edited";
+    case "DUPLICATE": {
+      const leads = Array.isArray(d.leads) ? (d.leads as { id: string; name: string }[]) : [];
+      return (
+        <>Same phone number as{" "}
+          {leads.map((l, i) => <span key={l.id}>{i > 0 && ", "}<Link href={`/leads/${l.id}`} className="underline">{l.name}</Link></span>)}
+        </>
+      );
+    }
+    default: return a.type;
+  }
+}
+
+async function assignFields(me: Me, lead: ApiLeadDetail): Promise<Field[]> {
+  const scope = new URLSearchParams({ tenantId: lead.tenantId });
+  const [{ branches }, { users }] = await Promise.all([
+    apiGet<{ branches: ApiBranch[] }>(`/branches?${scope}`),
+    apiGet<{ users: ApiUser[] }>(`/users?${scope}`),
+  ]);
+  const people = users.filter((u) => u.isActive && (u.role === "TELECALLER" || u.role === "MANAGER"));
+  return [
+    {
+      name: "branchId",
+      label: "Branch",
+      defaultValue: lead.branchId ?? "",
+      hint: me.role === "MANAGER" ? undefined : "Empty sends it back for routing",
+      options: branches.filter((b) => b.isActive).map((b) => ({ value: b.id, label: b.name })),
+    },
+    {
+      name: "assigneeId",
+      label: "Assigned to",
+      defaultValue: lead.assigneeId ?? "",
+      options: people.map((u) => ({ value: u.id, label: `${u.name} (${u.branch?.name ?? "no branch"})` })),
+    },
   ];
+}
+
+async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] }) {
+  const { id } = await params;
+  const result = await load(Promise.all([getMe(), apiGet<{ lead: ApiLeadDetail }>(`/leads/${id}`)]));
+  if (result.error) return <ErrorNotice error={result.error} />;
+  const [me, { lead }] = result.data;
+
+  const canManage = me.role !== "TELECALLER";
+  const canWork = canManage || lead.assigneeId === me.id;
+  const closed = lead.status === "SOLD" || lead.status === "LOST";
+  const tz = lead.tenant.timeZone;
+  const assign = canManage && !closed ? await load(assignFields(me, lead)) : null;
+
+  const facts: [string, string][] = [
+    ["Phone", formatPhone(lead.phone)],
+    ["Email", lead.email ?? "—"],
+    ["Source", lead.source === "META" ? "Meta" : "Manual"],
+    ...(me.role === "SUPER_ADMIN" ? [["Client", lead.tenant.name] as [string, string]] : []),
+    ["Branch", lead.branch?.name ?? "Needs routing"],
+    ["Assigned to", lead.assignee?.name ?? "Unassigned"],
+    ["Received", formatWhen(lead.createdAt, tz)],
+    ["Next follow-up", lead.followUps[0] ? formatWhen(lead.followUps[0].dueAt, tz) : "—"],
+  ];
+
+  const outcomes = closed
+    ? [{ value: "NOTE", label: "Note" }]
+    : [
+        { value: "NOTE", label: "Note" },
+        { value: "FOLLOW_UP", label: "Follow up later" },
+        { value: "SOLD", label: "Sold" },
+        { value: "LOST", label: "Lost" },
+      ];
+
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -25,19 +98,56 @@ async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] 
         <StatusBadge status={lead.status} />
       </div>
       <div className="grid gap-6 md:grid-cols-2">
-        <dl className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
-          {facts.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-4 py-1.5">
-              <dt className="text-slate-500">{label}</dt>
-              <dd className="font-medium">{value}</dd>
+        <div className="space-y-6">
+          <dl className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
+            {facts.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-4 py-1.5">
+                <dt className="text-slate-500">{label}</dt>
+                <dd className="text-right font-medium">{value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          {me.role === "TELECALLER" && !lead.assigneeId && (
+            <div className="rounded-lg border border-slate-200 bg-white p-5">
+              <p className="mb-3 text-sm text-slate-600">This lead is not assigned yet. Take it to start working on it.</p>
+              <ActionButton path={`/leads/${lead.id}/claim`} label="Take this lead" />
             </div>
-          ))}
-        </dl>
+          )}
+
+          {canWork && (me.role !== "TELECALLER" || lead.assigneeId === me.id) && (
+            <CreateForm
+              title={closed ? "Add a note" : "Record a call"}
+              path={`/leads/${lead.id}/outcome`}
+              submitLabel="Save"
+              fields={[
+                { name: "type", label: "Outcome", required: true, defaultValue: closed ? "NOTE" : undefined, options: outcomes },
+                ...(closed ? [] : [{ name: "dueAt", label: "Follow up on", type: "datetime-local" as const, hint: "Only for Follow up later" }]),
+                { name: "note", label: "Note", type: "textarea", hint: closed ? undefined : "Required for a note or a lost lead" },
+              ]}
+            />
+          )}
+
+          {assign?.error && <ErrorNotice error={assign.error} />}
+          {assign?.data && <CreateForm title="Assign" path={`/leads/${lead.id}/assign`} submitLabel="Save assignment" fields={assign.data} />}
+
+          {canManage && closed && (
+            <div className="rounded-lg border border-slate-200 bg-white p-5">
+              <p className="mb-3 text-sm text-slate-600">This lead is closed. Reopen it to work on it again.</p>
+              <ActionButton path={`/leads/${lead.id}/reopen`} label="Reopen lead" confirmText={`Reopen ${lead.name}?`} />
+            </div>
+          )}
+        </div>
+
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-semibold">Activity timeline</h2>
-          <ol className="space-y-3 border-l border-slate-200 pl-4 text-sm">
-            {lead.activity.map((a, i) => (
-              <li key={i}><p>{a.text}</p><p className="text-xs text-slate-500">{a.on}</p></li>
+          <ol className="space-y-4 border-l border-slate-200 pl-4 text-sm">
+            {lead.activities.map((a) => (
+              <li key={a.id}>
+                <p className="font-medium">{describe(a, tz)}</p>
+                {a.note && <p className="mt-0.5 whitespace-pre-wrap text-slate-700">{a.note}</p>}
+                <p className="text-xs text-slate-500">{a.actor?.name ?? "System"} · {formatWhen(a.createdAt, tz)}</p>
+              </li>
             ))}
           </ol>
         </section>
@@ -49,7 +159,6 @@ async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] 
 export default function LeadPage({ params }: PageProps<"/leads/[id]">) {
   return (
     <>
-      <SampleNotice />
       <Link href="/leads" className="mb-4 inline-block text-sm text-slate-600 hover:underline">← All leads</Link>
       <Suspense fallback={<Loading />}><Details params={params} /></Suspense>
     </>

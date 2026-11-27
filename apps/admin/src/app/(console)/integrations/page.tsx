@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Loading, PageTitle, SampleNotice } from "@/components/ui";
-import { getIntegrations } from "@/lib/data";
+import { integrations } from "@/lib/sample-data";
 
 export const metadata: Metadata = { title: "Integrations" };
 
-async function List() {
-  const items = await getIntegrations();
+function List() {
+  const items = integrations;
   return (
     <ul className="grid gap-4 md:grid-cols-3">
       {items.map((i) => (

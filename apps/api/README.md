@@ -76,6 +76,27 @@ Not built: password reset and change, adding users (comes with user management),
 - Every change is written to `audit_logs` in the same transaction, without passwords.
 - Lists are not paginated yet.
 
+## Leads
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `GET /api/leads?view=&q=&page=` | Everyone, scoped | Lists 50 per page; views: all, needs-routing, new, due-today, missed, sold |
+| `GET /api/leads/summary` | Everyone, scoped | Dashboard counts, using the same filters as the lists |
+| `GET /api/leads/:id` | Everyone, scoped | Lead with its timeline |
+| `POST /api/leads` | Everyone | Telecallers add for themselves; managers to their branch |
+| `PATCH /api/leads/:id` | Assignee, managers, admins | Edit name, phone, email |
+| `POST /api/leads/:id/assign` | Managers (own branch), admins | Set branch and assignee; both empty sends it back for routing |
+| `POST /api/leads/:id/claim` | Telecallers | Take an unassigned lead in their branch; first one wins |
+| `POST /api/leads/:id/outcome` | Assignee, managers, admins | NOTE, FOLLOW_UP (with dueAt), SOLD, LOST (with reason) |
+| `POST /api/leads/:id/reopen` | Managers, admins | Reopen a sold or lost lead |
+
+- Telecallers see their own leads and unassigned leads in their branch. Managers see their branch.
+- Phone numbers are stored as +91...; a 10-digit number is taken as Indian. A repeated number is
+  flagged on the timeline, not refused.
+- "Due today" and "missed" use each client's own time zone.
+- Changes are refused with 409 if someone else changed the lead since it was read.
+- The timeline (`lead_activities`) is the record of lead changes; they are not copied to `audit_logs`.
+
 ## Request handling
 
 - Bodies and queries are checked against DTO classes (`class-validator`). Unknown fields are rejected.

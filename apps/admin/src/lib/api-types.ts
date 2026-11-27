@@ -39,3 +39,56 @@ export type ApiUser = {
   tenant: { name: string } | null;
   branch: { name: string } | null;
 };
+
+export type LeadStatus = "NEW" | "ASSIGNED" | "FOLLOW_UP" | "SOLD" | "LOST";
+
+export const STATUS_LABEL: Record<LeadStatus, string> = {
+  NEW: "New",
+  ASSIGNED: "Assigned",
+  FOLLOW_UP: "Follow-up",
+  SOLD: "Sold",
+  LOST: "Lost",
+};
+
+export type LeadView = "all" | "needs-routing" | "new" | "due-today" | "missed" | "sold";
+
+export const VIEWS: { id: LeadView; label: string; adminsOnly?: boolean }[] = [
+  { id: "all", label: "All leads" },
+  { id: "needs-routing", label: "Needs routing", adminsOnly: true },
+  { id: "new", label: "New" },
+  { id: "due-today", label: "Due today" },
+  { id: "missed", label: "Missed follow-ups" },
+  { id: "sold", label: "Sold" },
+];
+
+export const viewsFor = (role: Role) => VIEWS.filter((v) => !v.adminsOnly || role === "SUPER_ADMIN" || role === "CLIENT_ADMIN");
+
+export type ApiLead = {
+  id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  source: "MANUAL" | "META";
+  status: LeadStatus;
+  createdAt: string;
+  tenantId: string;
+  branchId: string | null;
+  assigneeId: string | null;
+  tenant: { name: string; timeZone: string };
+  branch: { name: string } | null;
+  assignee: { name: string } | null;
+  followUps: { dueAt: string }[];
+};
+
+export type ApiActivity = {
+  id: string;
+  type: string;
+  note: string | null;
+  data: Record<string, unknown> | null;
+  createdAt: string;
+  actor: { name: string } | null;
+};
+
+export type ApiLeadDetail = ApiLead & { activities: ApiActivity[] };
+
+export type LeadPage = { leads: ApiLead[]; total: number; page: number; pageSize: number };

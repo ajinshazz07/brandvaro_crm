@@ -25,7 +25,7 @@ export function nextPath(): string {
 }
 
 /** Sends a change to the API as the signed-in user, refreshing the session once if it has run out. */
-export async function apiSend(method: "POST" | "PATCH", path: string, body: object): Promise<{ ok: boolean; message: string }> {
+export async function apiSend(method: "POST" | "PATCH", path: string, body: object): Promise<{ ok: boolean; message: string; data?: unknown }> {
   const send = () =>
     fetch(`${API}/api${path}`, {
       method,
@@ -36,7 +36,7 @@ export async function apiSend(method: "POST" | "PATCH", path: string, body: obje
   try {
     let res = await send();
     if (res.status === 401 && (await refreshSession())) res = await send();
-    if (res.ok) return { ok: true, message: "" };
+    if (res.ok) return { ok: true, message: "", data: await res.json().catch(() => null) };
     if (res.status === 401) return { ok: false, message: "Your session has ended. Reload the page to sign in again." };
     if (res.status === 429) return { ok: false, message: "Too many requests. Wait a minute and try again." };
     const data = (await res.json().catch(() => ({}))) as { message?: string | string[] };

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { branchName, staffName } from "@/lib/data";
-import type { Lead, LeadStatus } from "@/lib/types";
+import { type ApiLead, type LeadStatus, STATUS_LABEL } from "@/lib/api-types";
+import { formatPhone, formatWhen } from "@/lib/format";
 
 export function PageTitle({ title, text }: { title: string; text: string }) {
   return (
@@ -36,15 +36,15 @@ export const ActiveBadge = ({ active }: { active: boolean }) => (
 export const Loading = () => <div aria-busy="true" aria-label="Loading" className="h-48 animate-pulse rounded-lg bg-slate-200/70" />;
 
 const statusStyle: Record<LeadStatus, string> = {
-  new: "bg-sky-100 text-sky-900",
-  assigned: "bg-indigo-100 text-indigo-900",
-  "follow-up": "bg-amber-100 text-amber-900",
-  sold: "bg-emerald-100 text-emerald-900",
-  lost: "bg-slate-200 text-slate-700",
+  NEW: "bg-sky-100 text-sky-900",
+  ASSIGNED: "bg-indigo-100 text-indigo-900",
+  FOLLOW_UP: "bg-amber-100 text-amber-900",
+  SOLD: "bg-emerald-100 text-emerald-900",
+  LOST: "bg-slate-200 text-slate-700",
 };
 
 export function StatusBadge({ status }: { status: LeadStatus }) {
-  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap capitalize ${statusStyle[status]}`}>{status}</span>;
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${statusStyle[status]}`}>{STATUS_LABEL[status]}</span>;
 }
 
 export function Table({ head, children }: { head: string[]; children: ReactNode }) {
@@ -52,7 +52,7 @@ export function Table({ head, children }: { head: string[]; children: ReactNode 
     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
       <table className="w-full min-w-[560px] text-left text-sm [&_td]:px-4 [&_td]:py-3">
         <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500 uppercase">
-          <tr>{head.map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr>
+          <tr>{head.map((h, i) => <th key={`${h}-${i}`} className="px-4 py-3 font-medium">{h}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-slate-100">{children}</tbody>
       </table>
@@ -60,18 +60,21 @@ export function Table({ head, children }: { head: string[]; children: ReactNode 
   );
 }
 
-export function LeadTable({ leads }: { leads: Lead[] }) {
-  if (leads.length === 0) return <p className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No leads here.</p>;
+export function LeadTable({ leads, showClient = false, empty = "No leads here." }: { leads: ApiLead[]; showClient?: boolean; empty?: string }) {
+  if (leads.length === 0) return <Empty text={empty} />;
   return (
     <Table head={["Lead", "Phone", "Branch", "Assigned to", "Status", "Follow-up"]}>
       {leads.map((l) => (
         <tr key={l.id} className="hover:bg-slate-50">
-          <td><Link href={`/leads/${l.id}`} className="font-medium hover:underline">{l.name}</Link><div className="text-xs text-slate-500">{l.id} · {l.source}</div></td>
-          <td className="whitespace-nowrap tabular-nums">{l.phone}</td>
-          <td>{branchName(l.branchId)}</td>
-          <td>{staffName(l.assigneeId)}</td>
+          <td>
+            <Link href={`/leads/${l.id}`} className="font-medium hover:underline">{l.name}</Link>
+            <div className="text-xs text-slate-500">{l.source === "META" ? "Meta" : "Manual"}{showClient ? ` · ${l.tenant.name}` : ""}</div>
+          </td>
+          <td className="whitespace-nowrap tabular-nums">{formatPhone(l.phone)}</td>
+          <td>{l.branch?.name ?? <span className="text-amber-800">Needs routing</span>}</td>
+          <td>{l.assignee?.name ?? "Unassigned"}</td>
           <td><StatusBadge status={l.status} /></td>
-          <td className="whitespace-nowrap">{l.followUpOn ?? "—"}</td>
+          <td className="whitespace-nowrap">{l.followUps[0] ? formatWhen(l.followUps[0].dueAt, l.tenant.timeZone) : "—"}</td>
         </tr>
       ))}
     </Table>

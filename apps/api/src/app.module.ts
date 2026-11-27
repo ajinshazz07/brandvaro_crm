@@ -7,6 +7,7 @@ import { AccessGuard, IdentifyGuard, UserThrottlerGuard } from './auth/guards.js
 import { validateEnv } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthController } from './health/health.controller.js';
+import { LeadsModule } from './leads/leads.module.js';
 import { OrganisationModule } from './organisation/organisation.module.js';
 
 @Module({
@@ -18,6 +19,7 @@ import { OrganisationModule } from './organisation/organisation.module.js';
     DatabaseModule,
     AuthModule,
     OrganisationModule,
+    LeadsModule,
   ],
   controllers: [HealthController],
   // Order matters: see auth/guards.ts.
