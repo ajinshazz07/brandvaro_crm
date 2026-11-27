@@ -25,13 +25,17 @@ export function nextPath(): string {
 }
 
 /** Sends a change to the API as the signed-in user, refreshing the session once if it has run out. */
-export async function apiSend(method: "POST" | "PATCH", path: string, body: object): Promise<{ ok: boolean; message: string; data?: unknown }> {
+export async function apiSend(
+  method: "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: object,
+): Promise<{ ok: boolean; message: string; data?: unknown }> {
   const send = () =>
     fetch(`${API}/api${path}`, {
       method,
       credentials: "include",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      headers: body ? { "content-type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
     });
   try {
     let res = await send();

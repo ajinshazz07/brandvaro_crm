@@ -9,7 +9,17 @@ export const ROLE_LABEL: Record<Role, string> = {
   TELECALLER: "Telecaller",
 };
 
-export type Me = { id: string; name: string; email: string; role: Role; tenantId: string | null; branchId: string | null };
+export type Me = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  tenantId: string | null;
+  branchId: string | null;
+  branchIds: string[];
+  /** What the API allows. Hiding controls is a convenience; the API still decides. */
+  permissions: string[];
+};
 
 export type ApiTenant = {
   id: string;

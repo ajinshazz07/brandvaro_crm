@@ -32,10 +32,12 @@ type FormProps = {
   submitLabel: string;
   /** Opens the created record, e.g. { key: "lead", href: "/leads/" }. */
   openCreated?: { key: string; href: string };
+  /** PATCH edits an existing record and keeps the values shown after saving. */
+  method?: "POST" | "PATCH";
 };
 
 /** Posts the fields to the API, then reloads the page's data. Empty fields are left out. */
-export function CreateForm({ title, path, fields, submitLabel, openCreated }: FormProps) {
+export function CreateForm({ title, path, fields, submitLabel, openCreated, method = "POST" }: FormProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -51,12 +53,12 @@ export function CreateForm({ title, path, fields, submitLabel, openCreated }: Fo
     );
     setBusy(true);
     setNotice(null);
-    const result = await apiSend("POST", path, body);
+    const result = await apiSend(method, path, body);
     setBusy(false);
     if (!result.ok) return setNotice({ ok: false, text: result.message });
     const created = openCreated && (result.data as Record<string, { id?: string }> | null)?.[openCreated.key]?.id;
     if (created) return router.push(openCreated.href + created);
-    form.reset();
+    if (method === "POST") form.reset();
     setNotice({ ok: true, text: "Saved." });
     router.refresh();
   }
@@ -108,22 +110,33 @@ export function CreateForm({ title, path, fields, submitLabel, openCreated }: Fo
   );
 }
 
-/** A button that posts to the API, e.g. to claim or reopen a lead. */
-export function ActionButton({ path, label, confirmText }: { path: string; label: string; confirmText?: string }) {
+type ActionProps = {
+  path: string;
+  label: string;
+  confirmText?: string;
+  method?: "POST" | "DELETE";
+  variant?: "default" | "destructive";
+  /** Where to go afterwards; otherwise the page reloads its data. */
+  redirectTo?: string;
+};
+
+/** A button that sends one request to the API, e.g. to claim, reopen or delete a lead. */
+export function ActionButton({ path, label, confirmText, method = "POST", variant = "default", redirectTo }: ActionProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
   async function run() {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusy(true);
-    const result = await apiSend("POST", path, {});
+    const result = await apiSend(method, path, method === "POST" ? {} : undefined);
     setBusy(false);
-    if (result.ok) router.refresh();
-    else window.alert(result.message);
+    if (!result.ok) return window.alert(result.message);
+    if (redirectTo) router.push(redirectTo);
+    else router.refresh();
   }
 
   return (
-    <Button type="button" onClick={run} disabled={busy}>
+    <Button type="button" variant={variant} onClick={run} disabled={busy}>
       {busy ? "Working…" : label}
     </Button>
   );

@@ -131,10 +131,37 @@ async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] 
           {assign?.error && <ErrorNotice error={assign.error} />}
           {assign?.data && <CreateForm title="Assign" path={`/leads/${lead.id}/assign`} submitLabel="Save assignment" fields={assign.data} />}
 
+          {canWork && me.permissions.includes("lead.edit") && (
+            <CreateForm
+              title="Edit details"
+              path={`/leads/${lead.id}`}
+              method="PATCH"
+              submitLabel="Save details"
+              fields={[
+                { name: "name", label: "Name", required: true, defaultValue: lead.name },
+                { name: "phone", label: "Phone", required: true, defaultValue: formatPhone(lead.phone) },
+                { name: "email", label: "Email", type: "email", defaultValue: lead.email ?? "" },
+              ]}
+            />
+          )}
+
           {canManage && closed && (
             <div className="rounded-lg border border-border bg-card p-5">
               <p className="mb-3 text-sm text-muted-foreground">This lead is closed. Reopen it to work on it again.</p>
               <ActionButton path={`/leads/${lead.id}/reopen`} label="Reopen lead" confirmText={`Reopen ${lead.name}?`} />
+            </div>
+          )}
+          {me.permissions.includes("lead.delete") && (
+            <div className="rounded-lg border border-border bg-card p-5">
+              <p className="mb-3 text-sm text-muted-foreground">Deleting hides this lead from everyone. It can be restored on request.</p>
+              <ActionButton
+                path={`/leads/${lead.id}`}
+                method="DELETE"
+                variant="destructive"
+                label="Delete lead"
+                confirmText={`Delete ${lead.name}? It will be hidden from everyone. It can be restored on request.`}
+                redirectTo="/leads?deleted=1"
+              />
             </div>
           )}
         </div>
