@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import type { Env } from '../config/env.js';
@@ -6,7 +6,7 @@ import { DatabaseService } from '../database/database.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AuthContext } from './decorators.js';
 import { type PermissionKey, ROLE_SCOPE, type RoleKey } from './permissions.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 import { hashRefreshToken, newRefreshToken, REFRESH_SECONDS, signAccessToken } from './tokens.js';
 
 export type Session = { accessToken: string; refreshToken: string; refreshExpiresAt: Date };
@@ -26,6 +26,8 @@ const contextFields = {
   name: true,
   email: true,
   tenantId: true,
+  mustChangePassword: true,
+  credentialsChangedAt: true,
   roleAssignment: {
     select: { roleKey: true, tenantId: true, role: { select: { permissions: { select: { permissionKey: true } } } } },
   },
@@ -65,6 +67,8 @@ export class AuthService {
       email: found.email,
       role,
       tenantId: assignment.tenantId,
+      mustChangePassword: found.mustChangePassword,
+      credentialsChangedAt: found.credentialsChangedAt,
       branchIds,
       branchId: branchIds[0] ?? null,
       permissions: new Set(assignment.role.permissions.map((p) => p.permissionKey as PermissionKey)),
@@ -87,6 +91,28 @@ export class AuthService {
     const session = await this.issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_SECONDS * 1000));
     await this.audit('auth.login', { user, ip });
     return { user, session };
+  }
+
+  /** Whether this is the user's current password. Used before sensitive changes. */
+  async passwordIs(userId: string, password: string): Promise<boolean> {
+    const user = await this.db.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+    return verifyPassword(user?.passwordHash, password);
+  }
+
+  /** Replaces one's own password, ends every session and starts a new one here. */
+  async changePassword(user: AuthContext, current: string, next: string, ip?: string): Promise<Session> {
+    if (!(await this.passwordIs(user.id, current))) throw new BadRequestException('Your current password is wrong');
+    if (current === next) throw new BadRequestException('Choose a password you are not already using');
+    const passwordHash = await hashPassword(next);
+    await this.db.$transaction([
+      this.db.user.update({
+        where: { id: user.id },
+        data: { passwordHash, mustChangePassword: false, credentialsChangedAt: new Date() },
+      }),
+      this.db.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+    await this.audit('auth.password_changed', { user, ip });
+    return this.issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_SECONDS * 1000));
   }
 
   /**

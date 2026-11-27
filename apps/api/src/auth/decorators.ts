@@ -17,6 +17,10 @@ export type AuthContext = {
   /** The first of branchIds. Kept while code still expects one branch per user. */
   branchId: string | null;
   permissions: ReadonlySet<PermissionKey>;
+  /** Holding a temporary password: only changing it is allowed. */
+  mustChangePassword: boolean;
+  /** Access tokens issued before this are refused. */
+  credentialsChangedAt: Date | null;
 };
 
 /** The older name, kept so existing code compiles. */
@@ -25,6 +29,7 @@ export type AuthUser = AuthContext;
 export const IS_PUBLIC = 'isPublic';
 export const PERMISSION = 'permission';
 export const SESSION_ONLY = 'sessionOnly';
+export const TEMPORARY_PASSWORD_OK = 'temporaryPasswordOk';
 
 /** Opens a route to visitors. Every other route requires a signed-in user. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -34,6 +39,9 @@ export const RequirePermission = (permission: PermissionKey) => SetMetadata(PERM
 
 /** Any signed-in user, no permission: only for routes about the caller's own session. */
 export const SessionOnly = () => SetMetadata(SESSION_ONLY, true);
+
+/** Still allowed while holding a temporary password. */
+export const AllowTemporaryPassword = () => SetMetadata(TEMPORARY_PASSWORD_OK, true);
 
 export const CurrentUser = createParamDecorator(
   (_: unknown, context: ExecutionContext) => context.switchToHttp().getRequest<{ user: AuthUser }>().user,

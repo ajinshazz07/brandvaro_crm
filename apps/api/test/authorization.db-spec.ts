@@ -25,6 +25,7 @@ const ROUTES: [method: 'get' | 'post' | 'patch' | 'delete', path: string, permis
   ['get', '/users', 'user.view'],
   ['post', '/users', 'user.create'],
   ['patch', `/users/${X}`, 'user.manage'],
+  ['patch', `/users/${X}/credentials`, 'user.credentials'],
   ['get', '/leads', 'lead.view'],
   ['get', '/leads/summary', 'lead.view'],
   ['get', `/leads/${X}`, 'lead.view'],

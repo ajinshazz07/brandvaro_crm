@@ -76,6 +76,10 @@ model User {
   name         String
   email        String   @unique // stored in lower case, enforced by a check constraint
   passwordHash String   @map("password_hash")
+  // A temporary password set by an admin: only changing it is allowed until then.
+  mustChangePassword   Boolean   @default(false) @map("must_change_password")
+  // Access tokens issued before this are refused.
+  credentialsChangedAt DateTime? @map("credentials_changed_at") @db.Timestamptz(3)
   role         Role
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

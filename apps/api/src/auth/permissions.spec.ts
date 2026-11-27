@@ -5,7 +5,7 @@ describe('permission matrix', () => {
     for (const key of ['lead.create', 'lead.view', 'lead.edit', 'lead.delete', 'user.create', 'user.manage', 'branch.manage', 'reports.view', 'client.manage']) {
       expect(PERMISSION_KEYS).toContain(key);
     }
-    expect(PERMISSION_KEYS).toHaveLength(15);
+    expect(PERMISSION_KEYS).toHaveLength(16);
   });
 
   it('matches the agreed matrix', () => {

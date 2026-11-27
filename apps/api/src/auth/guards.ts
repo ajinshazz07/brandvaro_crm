@@ -11,7 +11,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
 import type { Env } from '../config/env.js';
 import { AuthService } from './auth.service.js';
-import { type AuthUser, IS_PUBLIC, PERMISSION, SESSION_ONLY } from './decorators.js';
+import { type AuthUser, IS_PUBLIC, PERMISSION, SESSION_ONLY, TEMPORARY_PASSWORD_OK } from './decorators.js';
 import type { PermissionKey } from './permissions.js';
 import { ACCESS_COOKIE, readAccessToken } from './tokens.js';
 
@@ -31,8 +31,12 @@ export class IdentifyGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<AuthRequest>();
     const token: unknown = req.cookies?.[ACCESS_COOKIE];
     if (typeof token === 'string') {
-      const id = await readAccessToken(token, this.config.get('JWT_SECRET', { infer: true }));
-      if (id) req.user = (await this.auth.findActiveUser(id)) ?? undefined;
+      const read = await readAccessToken(token, this.config.get('JWT_SECRET', { infer: true }));
+      if (read) {
+        const user = await this.auth.findActiveUser(read.userId);
+        const outdated = user?.credentialsChangedAt && read.issuedAt < user.credentialsChangedAt.getTime();
+        req.user = outdated ? undefined : (user ?? undefined);
+      }
     }
     return true;
   }
@@ -64,6 +68,9 @@ export class AccessGuard implements CanActivate {
 
     const { user } = context.switchToHttp().getRequest<AuthRequest>();
     if (!user) throw new UnauthorizedException('Please sign in');
+    if (user.mustChangePassword && !this.reflector.getAllAndOverride<boolean>(TEMPORARY_PASSWORD_OK, targets)) {
+      throw new ForbiddenException('Choose a new password first');
+    }
 
     if (this.reflector.getAllAndOverride<boolean>(SESSION_ONLY, targets)) return true;
     const permission = this.reflector.getAllAndOverride<PermissionKey | undefined>(PERMISSION, targets);

@@ -11,7 +11,8 @@ const key = (secret: string) => new TextEncoder().encode(secret);
 
 /** Holds only the user ID. Role and tenant are read fresh from the database. */
 export function signAccessToken(userId: string, secret: string) {
-  return new SignJWT()
+  // `at` is in milliseconds, so a token from just before a password change is refused.
+  return new SignJWT({ at: Date.now() })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(userId)
     .setIssuer(claims.issuer)
@@ -21,10 +22,10 @@ export function signAccessToken(userId: string, secret: string) {
     .sign(key(secret));
 }
 
-export async function readAccessToken(token: string, secret: string): Promise<string | null> {
+export async function readAccessToken(token: string, secret: string): Promise<{ userId: string; issuedAt: number } | null> {
   try {
     const { payload } = await jwtVerify(token, key(secret), { ...claims, algorithms: ['HS256'] });
-    return payload.sub ?? null;
+    return payload.sub ? { userId: payload.sub, issuedAt: typeof payload.at === 'number' ? payload.at : 0 } : null;
   } catch {
     return null;
   }

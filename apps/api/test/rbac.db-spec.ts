@@ -101,7 +101,8 @@ describe('roles, permissions and user access', () => {
     expect((await me('super')).permissions).toEqual([...ROLE_PERMISSIONS.SUPER_ADMIN].sort());
     expect(await me('managerA1')).toMatchObject({ role: 'MANAGER', tenantId: id.a, branchIds: [id.a1], branchId: id.a1 });
     expect((await me('callerA2')).permissions).toEqual(['lead.claim', 'lead.create', 'lead.edit', 'lead.view']);
-    expect(JSON.stringify(await me('adminA'))).not.toMatch(/password|argon/i);
+    // The hash must not leak. (mustChangePassword is an allowed field.)
+    expect(JSON.stringify(await me('adminA'))).not.toMatch(/passwordHash|password_hash|argon/i);
   });
 
   it('reads role and branches fresh on every request', async () => {

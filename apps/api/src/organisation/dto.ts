@@ -90,6 +90,18 @@ export class UpdateUserDto {
   isActive?: boolean;
 }
 
+export class CredentialsDto {
+  /** The admin's own password, to confirm it is them. */
+  @IsString() @MinLength(1) @MaxLength(200)
+  yourPassword: string;
+
+  @IsOptional() @LowerCase() @IsEmail() @MaxLength(254)
+  email?: string;
+
+  @IsOptional() @IsString() @MinLength(MIN_PASSWORD_LENGTH) @MaxLength(200)
+  temporaryPassword?: string;
+}
+
 export class ListQuery {
   @IsOptional() @IsUUID()
   tenantId?: string;

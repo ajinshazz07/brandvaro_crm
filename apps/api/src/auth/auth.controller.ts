@@ -5,7 +5,8 @@ import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import type { CookieOptions, Request, Response } from 'express';
 import type { Env } from '../config/env.js';
 import { AuthService, type Session } from './auth.service.js';
-import { type AuthUser, CurrentUser, Public, SessionOnly } from './decorators.js';
+import { AllowTemporaryPassword, type AuthUser, CurrentUser, Public, SessionOnly } from './decorators.js';
+import { MIN_PASSWORD_LENGTH } from './password.js';
 import { ACCESS_COOKIE, ACCESS_SECONDS, REFRESH_COOKIE } from './tokens.js';
 
 export class LoginDto {
@@ -17,6 +18,18 @@ export class LoginDto {
   @MinLength(1)
   @MaxLength(200)
   password: string;
+}
+
+export class ChangePasswordDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  currentPassword: string;
+
+  @IsString()
+  @MinLength(MIN_PASSWORD_LENGTH)
+  @MaxLength(200)
+  newPassword: string;
 }
 
 /** Sign-in and refresh get a far lower limit than the rest of the API. */
@@ -59,10 +72,27 @@ export class AuthController {
   // The console checks this on every page, including pages it loads ahead of time.
   @SkipThrottle()
   @SessionOnly()
+  @AllowTemporaryPassword()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
+    const { credentialsChangedAt: _, permissions, ...rest } = user;
     // A Set would serialise as {}.
-    return { user: { ...user, permissions: [...user.permissions].sort() } };
+    return { user: { ...rest, permissions: [...permissions].sort() } };
+  }
+
+  /** Also how a temporary password is replaced. */
+  @SessionOnly()
+  @AllowTemporaryPassword()
+  @Throttle(STRICT)
+  @Post('change-password')
+  @HttpCode(204)
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() { currentPassword, newPassword }: ChangePasswordDto,
+    @Ip() ip: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.setCookies(res, await this.auth.changePassword(user, currentPassword, newPassword, ip));
   }
 
   private setCookies(res: Response, { accessToken, refreshToken, refreshExpiresAt }: Session) {

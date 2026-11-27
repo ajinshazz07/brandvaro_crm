@@ -13,14 +13,16 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { assertBranchAccess } from '../auth/branch-access.js';
+import { AuthService } from '../auth/auth.service.js';
 import { type AuthUser, CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { hashPassword } from '../auth/password.js';
 import { audit, isUniqueViolation } from '../common/audit.js';
 import { plain } from '../common/transforms.js';
 import { DatabaseService } from '../database/database.service.js';
 import type { Role } from '../generated/prisma/enums.js';
-import { CreateUserDto, ListQuery, UpdateUserDto } from './dto.js';
+import { CreateUserDto, CredentialsDto, ListQuery, UpdateUserDto } from './dto.js';
 import { targetTenant, visibleTenant } from './scope.js';
 
 // Never includes the password hash.
@@ -41,7 +43,10 @@ const needsBranch = (role: Role) => role === 'MANAGER' || role === 'TELECALLER';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly auth: AuthService,
+  ) {}
 
   /** Managers see only their own branch. */
   list(user: AuthUser, query: ListQuery) {
@@ -98,6 +103,38 @@ export class UsersService {
     });
   }
 
+  /** Changes someone's username (email) or sets a temporary password, and signs them out. */
+  async setCredentials(user: AuthUser, id: string, dto: CredentialsDto) {
+    if (!(await this.auth.passwordIs(user.id, dto.yourPassword))) throw new BadRequestException('Your password is wrong');
+    const target = await this.db.user.findFirst({ where: { id, ...visibleTenant(user) }, select: fields });
+    if (!target) throw new NotFoundException('User not found');
+    // Their own password they change on the account screen.
+    if (target.role === 'SUPER_ADMIN') throw new ForbiddenException('Super admins cannot be changed here');
+
+    const email = dto.email && dto.email !== target.email ? dto.email : undefined;
+    if (!email && !dto.temporaryPassword) throw new BadRequestException('Enter a new email or a temporary password');
+    const passwordHash = dto.temporaryPassword ? await hashPassword(dto.temporaryPassword) : undefined;
+
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const updated = await tx.user.update({
+          where: { id },
+          data: { email, credentialsChangedAt: new Date(), ...(passwordHash ? { passwordHash, mustChangePassword: true } : {}) },
+          select: fields,
+        });
+        await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await audit(tx, user, 'user.credentials', { entity: 'user', id, tenantId: target.tenantId }, {
+          previousEmail: target.email,
+          email: updated.email,
+          passwordReset: Boolean(passwordHash),
+        });
+        return updated;
+      });
+    } catch (err) {
+      throw isUniqueViolation(err) ? new ConflictException('A user with this email already exists') : err;
+    }
+  }
+
   private async checkBranch(user: AuthUser, role: Role, branchId: string | null, tenantId: string) {
     if (!branchId) {
       if (needsBranch(role)) throw new BadRequestException('Managers and telecallers need a branch');
@@ -121,6 +158,13 @@ export class UsersController {
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateUserDto) {
     return { user: await this.users.create(user, dto) };
+  }
+
+  @RequirePermission('user.credentials')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Patch(':id/credentials')
+  async setCredentials(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CredentialsDto) {
+    return { user: await this.users.setCredentials(user, id, dto) };
   }
 
   @RequirePermission('user.manage')
