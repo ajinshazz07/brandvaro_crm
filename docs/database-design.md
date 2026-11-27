@@ -38,7 +38,7 @@ Added by migration `rbac_tables`. Design: `docs/superpowers/specs/2026-11-27-rba
 | `user_roles` | user_id (PK), role_key, tenant_id | Empty tenant_id only for a super admin; FK (tenant_id, user_id) to users |
 | `user_branches` | user_id, branch_id, tenant_id | PK (user_id, branch_id); FKs keep user and branch in the same client |
 
-**Transition.** `users.role` and `users.branch_id` remain. The trigger `users_sync_access` copies
+**Transition.** `users.role` and `users.branch_id` remain. The trigger `A_users_sync_access` (named to fire before the foreign-key cascades) copies
 every change to them into `user_roles` and `user_branches` in the same transaction. A later
 **contract migration** will drop those two columns, the `Role` enum and the trigger, once no code
 reads them. The trigger must go before any user is given more than one branch, because it keeps

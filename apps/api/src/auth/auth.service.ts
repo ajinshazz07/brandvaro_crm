@@ -5,7 +5,7 @@ import type { Env } from '../config/env.js';
 import { DatabaseService } from '../database/database.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AuthContext } from './decorators.js';
-import type { PermissionKey, RoleKey } from './permissions.js';
+import { type PermissionKey, ROLE_SCOPE, type RoleKey } from './permissions.js';
 import { verifyPassword } from './password.js';
 import { hashRefreshToken, newRefreshToken, REFRESH_SECONDS, signAccessToken } from './tokens.js';
 
@@ -27,7 +27,7 @@ const contextFields = {
   email: true,
   tenantId: true,
   roleAssignment: {
-    select: { roleKey: true, role: { select: { permissions: { select: { permissionKey: true } } } } },
+    select: { roleKey: true, tenantId: true, role: { select: { permissions: { select: { permissionKey: true } } } } },
   },
   branchAssignments: { select: { branchId: true }, orderBy: [{ createdAt: 'asc' }, { branchId: 'asc' }] },
 } satisfies Prisma.UserSelect;
@@ -44,20 +44,30 @@ export class AuthService {
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  /** Null when the user or their client is inactive, or the user has no role assignment. */
+  /**
+   * Null, so the request is treated as signed out, when the user or their client
+   * is inactive, or when their access data is incomplete or contradictory. Missing
+   * data must never widen what someone can see.
+   */
   async findActiveUser(id: string): Promise<AuthContext | null> {
     const found = await this.db.user.findFirst({ where: { id, ...isActive }, select: contextFields });
-    if (!found?.roleAssignment) return null;
+    const assignment = found?.roleAssignment;
+    if (!found || !assignment) return null;
+    // Role and client are read together from user_roles. users.tenant_id must agree while it exists.
+    if (assignment.tenantId !== found.tenantId) return null;
+    const role = assignment.roleKey as RoleKey;
     const branchIds = found.branchAssignments.map((b) => b.branchId);
+    // Branch-bound roles with no branch would otherwise fall through to wider filters.
+    if ((ROLE_SCOPE[role] === 'BRANCH' || ROLE_SCOPE[role] === 'OWN') && branchIds.length === 0) return null;
     return {
       id: found.id,
       name: found.name,
       email: found.email,
-      role: found.roleAssignment.roleKey as RoleKey,
-      tenantId: found.tenantId,
+      role,
+      tenantId: assignment.tenantId,
       branchIds,
       branchId: branchIds[0] ?? null,
-      permissions: new Set(found.roleAssignment.role.permissions.map((p) => p.permissionKey as PermissionKey)),
+      permissions: new Set(assignment.role.permissions.map((p) => p.permissionKey as PermissionKey)),
     };
   }
 

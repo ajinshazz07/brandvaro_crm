@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -111,5 +112,63 @@ describe('roles, permissions and user access', () => {
   it('treats a user with no role assignment as signed out', async () => {
     await db.userRole.delete({ where: { userId: id.callerB1 } });
     await as('callerB1').get('/auth/me').expect(401);
+  });
+
+  // Found in the final review.
+
+  const newUser = async (key: string, data: object) => {
+    const user = await db.user.create({
+      data: { name: key, email: `${key.toLowerCase()}@rbac.example.test`, passwordHash: 'x', ...data } as never,
+    });
+    id[key] = user.id;
+    cookie[key] = `access_token=${await signAccessToken(user.id, process.env.JWT_SECRET!)}`;
+    return user.id;
+  };
+
+  it('promotes to and demotes from super admin by plain SQL', async () => {
+    const admin = await newUser('promoteAdmin', { role: 'CLIENT_ADMIN', tenantId: id.a });
+    await db.$executeRaw`UPDATE users SET role = 'SUPER_ADMIN', tenant_id = NULL WHERE id = ${admin}::uuid`;
+    expect(await db.userRole.findUnique({ where: { userId: admin } })).toMatchObject({ roleKey: 'SUPER_ADMIN', tenantId: null });
+    await db.$executeRaw`UPDATE users SET role = 'CLIENT_ADMIN', tenant_id = ${id.a}::uuid WHERE id = ${admin}::uuid`;
+    expect(await db.userRole.findUnique({ where: { userId: admin } })).toMatchObject({ roleKey: 'CLIENT_ADMIN', tenantId: id.a });
+
+    const caller = await newUser('promoteCaller', { role: 'TELECALLER', tenantId: id.a, branchId: id.a1 });
+    await db.$executeRaw`UPDATE users SET role = 'SUPER_ADMIN', tenant_id = NULL, branch_id = NULL WHERE id = ${caller}::uuid`;
+    expect(await db.userBranch.count({ where: { userId: caller } })).toBe(0);
+    // Only these two: an earlier test removes callerB1's role row on purpose.
+    const mismatched = await db.$queryRawUnsafe<{ id: string }[]>(MISMATCHED_USERS);
+    expect(mismatched.filter((row) => [admin, caller].includes(row.id))).toEqual([]);
+  });
+
+  it('treats a manager or telecaller with no branch as signed out', async () => {
+    const caller = await newUser('noBranchCaller', { role: 'TELECALLER', tenantId: id.a, branchId: id.a1 });
+    await as('noBranchCaller').get('/auth/me').expect(200);
+    await db.userBranch.deleteMany({ where: { userId: caller } });
+    await as('noBranchCaller').get('/auth/me').expect(401);
+  });
+
+  it('takes role and client together from user_roles, and refuses a disagreement', async () => {
+    const admin = await newUser('splitAdmin', { role: 'CLIENT_ADMIN', tenantId: id.a });
+    await as('splitAdmin').get('/auth/me').expect(200);
+    // Only user_roles changes: the context must not become a super admin still holding client A.
+    await db.$executeRaw`UPDATE user_roles SET role_key = 'SUPER_ADMIN', tenant_id = NULL WHERE user_id = ${admin}::uuid`;
+    await as('splitAdmin').get('/auth/me').expect(401);
+  });
+
+  it('backfills user_roles and user_branches from users, using the migration\'s own SQL', async () => {
+    const sql = readFileSync(new URL('../prisma/migrations/20261127080959_rbac_tables/migration.sql', import.meta.url), 'utf8');
+    const backfill = sql.split('-- Backfill from the existing columns.')[1].split('-- TEMPORARY')[0];
+    await newUser('backfillManager', { role: 'MANAGER', tenantId: id.b, branchId: id.b1 });
+    await db.$executeRawUnsafe('ALTER TABLE users DISABLE TRIGGER USER');
+    try {
+      await db.$executeRawUnsafe('TRUNCATE user_roles, user_branches');
+      for (const statement of backfill.split(';').map((s) => s.trim()).filter(Boolean)) {
+        await db.$executeRawUnsafe(statement);
+      }
+    } finally {
+      await db.$executeRawUnsafe('ALTER TABLE users ENABLE TRIGGER USER');
+    }
+    expect(await db.userRole.count()).toBe(await db.user.count());
+    expect(await db.$queryRawUnsafe(MISMATCHED_USERS)).toEqual([]);
   });
 });
