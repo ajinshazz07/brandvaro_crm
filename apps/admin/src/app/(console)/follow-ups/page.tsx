@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { LeadTable, Loading, PageTitle } from "@/components/ui";
+import { LeadTable, Loading, PageTitle, SampleNotice } from "@/components/ui";
 import { getLeads } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Follow-ups" };
@@ -20,6 +20,7 @@ async function Lists() {
 export default function FollowUpsPage() {
   return (
     <>
+      <SampleNotice />
       <PageTitle title="Follow-ups" text="Calls due today and calls that were missed." />
       <Suspense fallback={<Loading />}><Lists /></Suspense>
     </>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { LeadTable, Loading, PageTitle } from "@/components/ui";
+import { LeadTable, Loading, PageTitle, SampleNotice } from "@/components/ui";
 import { getLeads, VIEWS } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Leads" };
@@ -31,6 +31,7 @@ async function Inbox({ searchParams }: { searchParams: PageProps<"/leads">["sear
 export default function LeadsPage({ searchParams }: PageProps<"/leads">) {
   return (
     <>
+      <SampleNotice />
       <PageTitle title="Leads" text="Lead inbox across all clients and branches." />
       <Suspense fallback={<Loading />}><Inbox searchParams={searchParams} /></Suspense>
     </>

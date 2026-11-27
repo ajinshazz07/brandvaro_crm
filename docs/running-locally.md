@@ -15,8 +15,8 @@
 ```
 Browser -> Console (Next.js, :3000) -> API (NestJS, :4000) -> PostgreSQL (Docker, :5433)
 ```
-Today the console only asks the API whether it is healthy (the dot in the sidebar).
-Everything else on screen is sample data from `apps/admin/src/lib/sample-data.ts`.
+Staff and Clients & branches use the API and database. Dashboard, Leads, Follow-ups and
+Integrations still show sample data from `apps/admin/src/lib/sample-data.ts`, and say so.
 
 ## When something goes wrong
 Run `npm run doctor` first. It names the problem and the fix.
@@ -40,7 +40,7 @@ Run `npm run doctor` first. It names the problem and the fix.
 | The sidebar menu | `apps/admin/src/components/Nav.tsx` |
 | Shared table, badges, headings | `apps/admin/src/components/ui.tsx` |
 | Sample data | `apps/admin/src/lib/sample-data.ts` |
-| How screens get data | `apps/admin/src/lib/data.ts` |
+| How screens get data | `apps/admin/src/lib/api.ts` (API), `apps/admin/src/lib/data.ts` (sample) |
 | An API endpoint | `apps/api/src/` |
 
 ## Before pushing

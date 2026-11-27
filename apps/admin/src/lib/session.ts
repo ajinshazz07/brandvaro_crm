@@ -23,3 +23,26 @@ export function nextPath(): string {
   const url = new URL(next, window.location.origin);
   return url.origin === window.location.origin ? url.pathname + url.search : "/";
 }
+
+/** Sends a change to the API as the signed-in user, refreshing the session once if it has run out. */
+export async function apiSend(method: "POST" | "PATCH", path: string, body: object): Promise<{ ok: boolean; message: string }> {
+  const send = () =>
+    fetch(`${API}/api${path}`, {
+      method,
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  try {
+    let res = await send();
+    if (res.status === 401 && (await refreshSession())) res = await send();
+    if (res.ok) return { ok: true, message: "" };
+    if (res.status === 401) return { ok: false, message: "Your session has ended. Reload the page to sign in again." };
+    if (res.status === 429) return { ok: false, message: "Too many requests. Wait a minute and try again." };
+    const data = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+    const message = Array.isArray(data.message) ? data.message.join(". ") : data.message;
+    return { ok: false, message: res.status < 500 && message ? message : "Saving failed. Please try again." };
+  } catch {
+    return { ok: false, message: "The server cannot be reached. Please try again shortly." };
+  }
+}

@@ -1,7 +1,8 @@
-import { branches, clients, integrations, leads, SAMPLE_TODAY, staff } from "./sample-data";
+import { branches, integrations, leads, SAMPLE_TODAY, staff } from "./sample-data";
 import type { Lead } from "./types";
 
-// The only file pages read data from. Replace the bodies with API calls later.
+// Sample data for the screens not yet connected to the API (leads, follow-ups,
+// integrations). Staff and clients come from the API: see lib/api.ts.
 // Dashboard tiles and the lists they link to share `matchesView`, so their
 // numbers cannot disagree.
 
@@ -29,9 +30,6 @@ export function matchesView(l: Lead, view: LeadView): boolean {
 
 export const getLeads = async (view: LeadView = "all") => leads.filter((l) => matchesView(l, view));
 export const getLead = async (id: string) => leads.find((l) => l.id === id) ?? null;
-export const getStaff = async () => staff;
-export const getClients = async () => clients;
-export const getBranches = async () => branches;
 export const getIntegrations = async () => integrations;
 
 export const branchName = (id: string | null) => branches.find((b) => b.id === id)?.name ?? "Not routed";

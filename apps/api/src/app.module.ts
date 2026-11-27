@@ -7,6 +7,7 @@ import { AccessGuard, IdentifyGuard, UserThrottlerGuard } from './auth/guards.js
 import { validateEnv } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthController } from './health/health.controller.js';
+import { OrganisationModule } from './organisation/organisation.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { HealthController } from './health/health.controller.js';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     DatabaseModule,
     AuthModule,
+    OrganisationModule,
   ],
   controllers: [HealthController],
   // Order matters: see auth/guards.ts.

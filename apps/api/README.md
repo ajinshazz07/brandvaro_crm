@@ -57,6 +57,25 @@ npm run create-admin -- you@example.com "Your Name"
 In production the console and API must be subdomains of one domain, with `COOKIE_DOMAIN` set to it.
 Not built: password reset and change, adding users (comes with user management), MFA.
 
+## Clients, branches and users
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `GET /api/tenants` | Super admin (all), client admin (own) | List clients |
+| `POST /api/tenants`, `PATCH /api/tenants/:id` | Super admin | Add, rename, deactivate a client |
+| `GET /api/branches` | Super admin, client admin, manager (own branch) | List branches |
+| `POST /api/branches`, `PATCH /api/branches/:id` | Super admin, client admin | Add, rename, deactivate |
+| `GET /api/users` | Super admin, client admin, manager (own branch) | List users |
+| `POST /api/users`, `PATCH /api/users/:id` | Super admin, client admin | Add, change role or branch, deactivate |
+
+- Client scoping lives in `src/organisation/scope.ts`. Another client's record answers 404.
+- A super admin must send `tenantId` when creating; for anyone else it is their own client.
+- Super admins are created only with `npm run create-admin`, never through the API.
+- Nobody can change their own role or deactivate themselves.
+- A branch with active users cannot be deactivated. Deactivating a user ends their sessions.
+- Every change is written to `audit_logs` in the same transaction, without passwords.
+- Lists are not paginated yet.
+
 ## Request handling
 
 - Bodies and queries are checked against DTO classes (`class-validator`). Unknown fields are rejected.

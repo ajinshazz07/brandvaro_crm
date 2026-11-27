@@ -12,6 +12,27 @@ export function PageTitle({ title, text }: { title: string; text: string }) {
   );
 }
 
+/** Marks a screen that still shows made-up data. */
+export const SampleNotice = () => (
+  <p className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+    Sample data only. Nothing on this screen is saved or comes from the database yet.
+  </p>
+);
+
+export const Empty = ({ text }: { text: string }) => (
+  <p className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">{text}</p>
+);
+
+export const ErrorNotice = ({ error }: { error: { message: string } }) => (
+  <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error.message}</p>
+);
+
+export const ActiveBadge = ({ active }: { active: boolean }) => (
+  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${active ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-700"}`}>
+    {active ? "Active" : "Inactive"}
+  </span>
+);
+
 export const Loading = () => <div aria-busy="true" aria-label="Loading" className="h-48 animate-pulse rounded-lg bg-slate-200/70" />;
 
 const statusStyle: Record<LeadStatus, string> = {

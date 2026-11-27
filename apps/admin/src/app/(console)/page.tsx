@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { LeadTable, Loading, PageTitle } from "@/components/ui";
+import { LeadTable, Loading, PageTitle, SampleNotice } from "@/components/ui";
 import { getLeads, VIEWS } from "@/lib/data";
 
 async function Overview() {
@@ -25,6 +25,7 @@ async function Overview() {
 export default function DashboardPage() {
   return (
     <>
+      <SampleNotice />
       <PageTitle title="Dashboard" text="Click a number to see the leads behind it." />
       <Suspense fallback={<Loading />}><Overview /></Suspense>
     </>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Loading, PageTitle } from "@/components/ui";
+import { Loading, PageTitle, SampleNotice } from "@/components/ui";
 import { getIntegrations } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Integrations" };
@@ -23,6 +23,7 @@ async function List() {
 export default function IntegrationsPage() {
   return (
     <>
+      <SampleNotice />
       <PageTitle title="Integrations" text="Where leads come from and how staff are notified." />
       <Suspense fallback={<Loading />}><List /></Suspense>
     </>

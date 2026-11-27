@@ -1,7 +1,7 @@
 # LOCAL DEVELOPMENT ONLY. Staging and production use their own databases and passwords.
 services:
   db:
-    # Match the existing application's PostgreSQL major version once it is known.
+    # Keep the same major version as staging and production.
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: crm

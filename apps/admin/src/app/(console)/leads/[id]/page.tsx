@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Loading, StatusBadge } from "@/components/ui";
+import { Loading, SampleNotice, StatusBadge } from "@/components/ui";
 import { branchName, getLead, staffName } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Lead details" };
@@ -49,6 +49,7 @@ async function Details({ params }: { params: PageProps<"/leads/[id]">["params"] 
 export default function LeadPage({ params }: PageProps<"/leads/[id]">) {
   return (
     <>
+      <SampleNotice />
       <Link href="/leads" className="mb-4 inline-block text-sm text-slate-600 hover:underline">← All leads</Link>
       <Suspense fallback={<Loading />}><Details params={params} /></Suspense>
     </>
