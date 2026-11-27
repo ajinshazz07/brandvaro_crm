@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
-import { type AuthUser, CurrentUser, Roles } from '../auth/decorators.js';
+import { type AuthUser, CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { audit } from '../common/audit.js';
 import { plain } from '../common/transforms.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -51,19 +51,19 @@ export class TenantsService {
 export class TenantsController {
   constructor(private readonly tenants: TenantsService) {}
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN')
+  @RequirePermission('client.view')
   @Get()
   async list(@CurrentUser() user: AuthUser) {
     return { tenants: await this.tenants.list(user) };
   }
 
-  @Roles('SUPER_ADMIN')
+  @RequirePermission('client.manage')
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateTenantDto) {
     return { tenant: await this.tenants.create(user, dto) };
   }
 
-  @Roles('SUPER_ADMIN')
+  @RequirePermission('client.manage')
   @Patch(':id')
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantDto) {
     return { tenant: await this.tenants.update(user, id, dto) };

@@ -13,7 +13,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { type AuthUser, CurrentUser, Roles } from '../auth/decorators.js';
+import { type AuthUser, CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { hashPassword } from '../auth/password.js';
 import { audit, isUniqueViolation } from '../common/audit.js';
 import { plain } from '../common/transforms.js';
@@ -111,19 +111,19 @@ export class UsersService {
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN', 'MANAGER')
+  @RequirePermission('user.view')
   @Get()
   async list(@CurrentUser() user: AuthUser, @Query() query: ListQuery) {
     return { users: await this.users.list(user, query) };
   }
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN')
+  @RequirePermission('user.create')
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateUserDto) {
     return { user: await this.users.create(user, dto) };
   }
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN')
+  @RequirePermission('user.manage')
   @Patch(':id')
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateUserDto) {
     return { user: await this.users.update(user, id, dto) };

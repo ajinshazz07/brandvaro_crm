@@ -2,7 +2,7 @@ import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
-import { type AuthUser, CurrentUser, Roles } from '../src/auth/decorators.js';
+import { type AuthUser, CurrentUser, RequirePermission } from '../src/auth/decorators.js';
 import { hashPassword } from '../src/auth/password.js';
 import { signAccessToken } from '../src/auth/tokens.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -16,7 +16,8 @@ class ProbeController {
     return { tenantId: user.tenantId };
   }
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN')
+  // Held only by super admins and client admins.
+  @RequirePermission('user.manage')
   @Get('admins')
   admins() {
     return { ok: true };

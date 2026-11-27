@@ -1,5 +1,4 @@
 import { createParamDecorator, type ExecutionContext, SetMetadata } from '@nestjs/common';
-import type { Role } from '../generated/prisma/enums.js';
 import type { PermissionKey, RoleKey } from './permissions.js';
 
 /**
@@ -24,13 +23,13 @@ export type AuthContext = {
 export type AuthUser = AuthContext;
 
 export const IS_PUBLIC = 'isPublic';
-export const ROLES = 'roles';
+export const PERMISSION = 'permission';
 
 /** Opens a route to visitors. Every other route requires a signed-in user. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
-/** Limits a route to these roles. */
-export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
+/** The permission a route needs. Every route that is not @Public() declares one (tested). */
+export const RequirePermission = (permission: PermissionKey) => SetMetadata(PERMISSION, permission);
 
 export const CurrentUser = createParamDecorator(
   (_: unknown, context: ExecutionContext) => context.switchToHttp().getRequest<{ user: AuthUser }>().user,

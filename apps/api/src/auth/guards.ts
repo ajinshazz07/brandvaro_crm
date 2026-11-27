@@ -10,9 +10,9 @@ import { Reflector } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
 import type { Env } from '../config/env.js';
-import type { Role } from '../generated/prisma/enums.js';
 import { AuthService } from './auth.service.js';
-import { type AuthUser, IS_PUBLIC, ROLES } from './decorators.js';
+import { type AuthUser, IS_PUBLIC, PERMISSION } from './decorators.js';
+import type { PermissionKey } from './permissions.js';
 import { ACCESS_COOKIE, readAccessToken } from './tokens.js';
 
 type AuthRequest = Request & { user?: AuthUser };
@@ -49,7 +49,7 @@ export class UserThrottlerGuard extends ThrottlerGuard {
   }
 }
 
-/** Requires a signed-in user unless the route is public, then checks the role. */
+/** Requires a signed-in user unless the route is public, then checks the route's permission. */
 @Injectable()
 export class AccessGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
@@ -61,8 +61,8 @@ export class AccessGuard implements CanActivate {
     const { user } = context.switchToHttp().getRequest<AuthRequest>();
     if (!user) throw new UnauthorizedException('Please sign in');
 
-    const roles = this.reflector.getAllAndOverride<Role[]>(ROLES, targets);
-    if (roles && !roles.includes(user.role)) throw new ForbiddenException('Your role does not allow this');
+    const permission = this.reflector.getAllAndOverride<PermissionKey | undefined>(PERMISSION, targets);
+    if (permission && !user.permissions.has(permission)) throw new ForbiddenException('Your role does not allow this');
     return true;
   }
 }

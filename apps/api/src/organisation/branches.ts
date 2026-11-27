@@ -11,7 +11,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { type AuthUser, CurrentUser, Roles } from '../auth/decorators.js';
+import { type AuthUser, CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { audit, isUniqueViolation } from '../common/audit.js';
 import { plain } from '../common/transforms.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -83,19 +83,19 @@ export class BranchesService {
 export class BranchesController {
   constructor(private readonly branches: BranchesService) {}
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN', 'MANAGER')
+  @RequirePermission('branch.view')
   @Get()
   async list(@CurrentUser() user: AuthUser, @Query() query: ListQuery) {
     return { branches: await this.branches.list(user, query) };
   }
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN')
+  @RequirePermission('branch.manage')
   @Post()
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateBranchDto) {
     return { branch: await this.branches.create(user, dto) };
   }
 
-  @Roles('SUPER_ADMIN', 'CLIENT_ADMIN')
+  @RequirePermission('branch.manage')
   @Patch(':id')
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateBranchDto) {
     return { branch: await this.branches.update(user, id, dto) };
