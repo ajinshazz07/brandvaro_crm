@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ActiveToggle, CreateForm, type Field } from "@/components/forms";
+import { ActiveToggle, CreateForm, type Field, RenameButton } from "@/components/forms";
 import { ActiveBadge, Empty, ErrorNotice, Loading, PageTitle, Table } from "@/components/ui";
 import { apiGet, getMe, load } from "@/lib/api";
 import type { ApiBranch, ApiTenant } from "@/lib/api-types";
@@ -39,6 +39,7 @@ async function Content() {
                   <td className="tabular-nums">{t._count.users}</td>
                   <td><ActiveBadge active={t.isActive} /></td>
                   <td className="text-right">
+                    <RenameButton path={`/tenants/${t.id}`} name={t.name} />
                     <ActiveToggle path={`/tenants/${t.id}`} active={t.isActive} name={t.name} warning="All of its users are signed out at once." />
                   </td>
                 </tr>
@@ -69,7 +70,10 @@ async function Content() {
                 <td className="font-medium">{b.name}</td>
                 <td className="tabular-nums">{b._count.users}</td>
                 <td><ActiveBadge active={b.isActive} /></td>
-                <td className="text-right"><ActiveToggle path={`/branches/${b.id}`} active={b.isActive} name={b.name} /></td>
+                <td className="text-right">
+                  <RenameButton path={`/branches/${b.id}`} name={b.name} />
+                  <ActiveToggle path={`/branches/${b.id}`} active={b.isActive} name={b.name} />
+                </td>
               </tr>
             ))}
           </Table>

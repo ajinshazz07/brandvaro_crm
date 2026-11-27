@@ -1,6 +1,6 @@
 # Changing usernames and passwords
 
-Status: **proposed, awaiting approval**. No code has been written.
+Status: **approved** (option A) and built on 27 November 2026.
 
 ## Need
 

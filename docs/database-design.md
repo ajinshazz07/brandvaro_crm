@@ -19,7 +19,7 @@ now; no customer or task management in the first release.
 |---|---|---|
 | `tenants` | name, time_zone (default `Asia/Kolkata`), is_active | |
 | `branches` | tenant_id, name, is_active | Unique (tenant_id, name); unique (tenant_id, id) |
-| `users` | tenant_id, branch_id, name, email, password_hash, role, is_active | Unique email, stored in lower case; unique (tenant_id, id) |
+| `users` | tenant_id, branch_id, name, email, password_hash, role, is_active, must_change_password, credentials_changed_at | Unique email, stored in lower case; unique (tenant_id, id) |
 | `refresh_tokens` | user_id, token_hash, family_id, expires_at, revoked_at | Unique token_hash; index user_id, family_id |
 | `leads` | tenant_id, branch_id, assignee_id, name, phone, email, source, external_id, status, deleted_at, deleted_by_id | Unique (tenant_id, source, external_id); `deleted_at` and `deleted_by_id` set together (`leads_deleted_together`) |
 | `lead_activities` | tenant_id, lead_id, actor_id, type, note, data, created_at | Append-only; index (lead_id, created_at) |
@@ -33,7 +33,7 @@ Added by migration `rbac_tables`. Design: `docs/superpowers/specs/2026-11-27-rba
 | Table | Columns | Keys and rules |
 |---|---|---|
 | `roles` | key (text PK), name, scope (`GLOBAL`, `TENANT`, `BRANCH`, `OWN`) | Four rows, seeded |
-| `permissions` | key (text PK, e.g. `lead.assign`), description | Fifteen rows, seeded |
+| `permissions` | key (text PK, e.g. `lead.assign`), description | Sixteen rows, seeded |
 | `role_permissions` | role_key, permission_key | PK on both; seeded from `src/auth/permissions.ts` |
 | `user_roles` | user_id (PK), role_key, tenant_id | Empty tenant_id only for a super admin; FK (tenant_id, user_id) to users |
 | `user_branches` | user_id, branch_id, tenant_id | PK (user_id, branch_id); FKs keep user and branch in the same client |

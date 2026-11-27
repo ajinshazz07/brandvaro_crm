@@ -39,6 +39,8 @@ npm run typecheck && npm run lint && npm test && npm run test:e2e && npm run tes
 | `POST /api/auth/login` | `{ email, password }`; sets the cookies |
 | `POST /api/auth/refresh` | Swaps the refresh token for a new pair |
 | `POST /api/auth/logout` | Ends the sign-in |
+| `POST /api/auth/change-password` | `{ currentPassword, newPassword }`; ends other sessions. Also replaces a temporary password |
+| `PATCH /api/users/:id/credentials` | `user.credentials` (super admin): `{ yourPassword, email?, temporaryPassword? }` |
 | `GET /api/auth/me` | The signed-in user, with `permissions` (sorted) and `branchIds` |
 | `GET /api/roles` | Super admin only: every role and permission as the database holds them (read only) |
 
@@ -71,7 +73,10 @@ npm run create-admin -- you@example.com "Your Name"
 ```
 
 In production the console and API must be subdomains of one domain, with `COOKIE_DOMAIN` set to it.
-Not built: password reset and change, adding users (comes with user management), MFA.
+Passwords can only be replaced, never read. A temporary password allows nothing but choosing a new one.
+Any change of email or password ends the user's sessions, including access tokens already issued.
+
+Not built: email reset links, MFA. A lost super admin password needs a developer.
 
 ## Clients, branches and users
 

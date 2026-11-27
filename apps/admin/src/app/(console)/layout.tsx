@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { BackendStatus } from "@/components/BackendStatus";
 import { Brand } from "@/components/Brand";
 import { MobileMenu } from "@/components/MobileMenu";
@@ -47,6 +48,9 @@ function Sidebar() {
         <Suspense>
           <AccountName />
         </Suspense>
+        <Link href="/account" className="block rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+          My account
+        </Link>
         <Session />
       </div>
     </div>

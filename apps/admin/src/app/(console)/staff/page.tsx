@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { ActiveToggle, CreateForm, type Field } from "@/components/forms";
 import { ActiveBadge, Empty, ErrorNotice, Loading, PageTitle, Table } from "@/components/ui";
@@ -58,7 +59,10 @@ async function Content() {
               <td><ActiveBadge active={u.isActive} /></td>
               <td className="text-right">
                 {canManage && u.role !== "SUPER_ADMIN" && u.id !== me.id && (
-                  <ActiveToggle path={`/users/${u.id}`} active={u.isActive} name={u.name} warning="They are signed out at once." />
+                  <span className="inline-flex items-center gap-3">
+                    <Link href={`/staff/${u.id}`} className="text-sm underline">Edit</Link>
+                    <ActiveToggle path={`/users/${u.id}`} active={u.isActive} name={u.name} warning="They are signed out at once." />
+                  </span>
                 )}
               </td>
             </tr>

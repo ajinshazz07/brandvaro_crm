@@ -19,6 +19,8 @@ export type Me = {
   branchIds: string[];
   /** What the API allows. Hiding controls is a convenience; the API still decides. */
   permissions: string[];
+  /** Holding a temporary password. */
+  mustChangePassword: boolean;
 };
 
 export type ApiTenant = {

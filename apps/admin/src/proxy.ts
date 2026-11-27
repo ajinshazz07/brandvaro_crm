@@ -15,7 +15,14 @@ export async function proxy(request: NextRequest) {
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       });
-      if (res.ok) return NextResponse.next();
+      if (res.ok) {
+        const { user } = (await res.json()) as { user: { mustChangePassword: boolean } };
+        // With a temporary password, the account screen is the only screen.
+        if (user.mustChangePassword && request.nextUrl.pathname !== "/account") {
+          return NextResponse.redirect(new URL("/account", request.url));
+        }
+        return NextResponse.next();
+      }
       if (res.status !== 401) return unavailable();
     } catch {
       return unavailable();

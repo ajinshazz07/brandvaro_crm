@@ -16,6 +16,8 @@ export type Field = {
   label: string;
   /** datetime-local values are sent with the browser's time zone. */
   type?: "text" | "email" | "password" | "datetime-local" | "textarea";
+  /** Overrides the browser autofill hint, e.g. "current-password". */
+  autoComplete?: string;
   required?: boolean;
   minLength?: number;
   defaultValue?: string;
@@ -91,7 +93,7 @@ export function CreateForm({ title, path, fields, submitLabel, openCreated, meth
                       required={f.required}
                       minLength={f.minLength}
                       defaultValue={f.defaultValue}
-                      autoComplete={f.type === "password" ? "new-password" : "off"}
+                      autoComplete={f.autoComplete ?? (f.type === "password" ? "new-password" : "off")}
                       className={fieldClass}
                     />
                   )}
@@ -138,6 +140,28 @@ export function ActionButton({ path, label, confirmText, method = "POST", varian
   return (
     <Button type="button" variant={variant} onClick={run} disabled={busy}>
       {busy ? "Working…" : label}
+    </Button>
+  );
+}
+
+/** Renames a record with a single prompt. */
+export function RenameButton({ path, name }: { path: string; name: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+
+  async function rename() {
+    const next = window.prompt("New name", name)?.trim();
+    if (!next || next === name) return;
+    setBusy(true);
+    const result = await apiSend("PATCH", path, { name: next });
+    setBusy(false);
+    if (result.ok) router.refresh();
+    else window.alert(result.message);
+  }
+
+  return (
+    <Button type="button" variant="ghost" size="sm" onClick={rename} disabled={busy}>
+      Rename
     </Button>
   );
 }
