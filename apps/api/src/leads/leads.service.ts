@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { assertBranchAccess } from '../auth/branch-access.js';
 import type { AuthUser } from '../auth/decorators.js';
 import { isUniqueViolation } from '../common/audit.js';
 import { dayBounds } from '../common/time.js';
@@ -64,9 +65,9 @@ export function leadScope(user: AuthUser, tenantId?: string): Prisma.LeadWhereIn
     case 'CLIENT_ADMIN':
       return { tenantId: user.tenantId! };
     case 'MANAGER':
-      return { tenantId: user.tenantId!, branchId: user.branchId! };
+      return { tenantId: user.tenantId!, branchId: { in: user.branchIds } };
     case 'TELECALLER':
-      return { tenantId: user.tenantId!, branchId: user.branchId!, OR: [{ assigneeId: user.id }, { assigneeId: null }] };
+      return { tenantId: user.tenantId!, branchId: { in: user.branchIds }, OR: [{ assigneeId: user.id }, { assigneeId: null }] };
   }
 }
 
@@ -106,20 +107,18 @@ export class LeadsService {
     let branchId = dto.branchId ?? null;
     let assigneeId = dto.assigneeId ?? null;
 
+    // Which branches they may name is checked by assertBranchAccess in checkPlacement.
     if (user.role === 'TELECALLER') {
-      if ((branchId && branchId !== user.branchId) || (assigneeId && assigneeId !== user.id)) {
-        throw new BadRequestException('Telecallers can only add leads for themselves');
-      }
-      branchId = user.branchId;
+      if (assigneeId && assigneeId !== user.id) throw new BadRequestException('Telecallers can only add leads for themselves');
+      branchId ??= user.branchId;
       assigneeId = user.id;
     } else if (user.role === 'MANAGER') {
-      if (branchId && branchId !== user.branchId) throw new BadRequestException('Managers can only add leads to their branch');
-      branchId = user.branchId;
+      branchId ??= user.branchId;
     } else if (!(await this.db.tenant.findUnique({ where: { id: tenantId }, select: { id: true } }))) {
       throw new NotFoundException('Client not found');
     }
 
-    const placement = await this.checkPlacement(tenantId, branchId, assigneeId);
+    const placement = await this.checkPlacement(user, tenantId, branchId, assigneeId);
     const phone = phoneOrFail(dto.phone);
     // Flagged, not refused: the same person can be a genuine new enquiry.
     const duplicates = await this.db.lead.findMany({
@@ -165,11 +164,9 @@ export class LeadsService {
 
     let branchId = dto.branchId ?? null;
     const assigneeId = dto.assigneeId ?? null;
-    if (user.role === 'MANAGER') {
-      if (branchId && branchId !== user.branchId) throw new BadRequestException('Managers can only assign within their branch');
-      branchId = user.branchId;
-    }
-    const placement = await this.checkPlacement(lead.tenantId, branchId, assigneeId);
+    // Managers keep it in a branch of theirs; leaving it out means their own.
+    if (user.role === 'MANAGER') branchId ??= user.branchId;
+    const placement = await this.checkPlacement(user, lead.tenantId, branchId, assigneeId);
     const status: LeadStatus = !assigneeId ? 'NEW' : lead.status === 'NEW' ? 'ASSIGNED' : lead.status;
 
     await this.db.$transaction(async (tx) => {
@@ -187,7 +184,7 @@ export class LeadsService {
   async claim(user: AuthUser, id: string) {
     const claimed = await this.db.$transaction(async (tx) => {
       const { count } = await tx.lead.updateMany({
-        where: { id, tenantId: user.tenantId!, branchId: user.branchId!, assigneeId: null, status: 'NEW' },
+        where: { id, tenantId: user.tenantId!, branchId: { in: user.branchIds }, assigneeId: null, status: 'NEW' },
         data: { assigneeId: user.id, status: 'ASSIGNED' },
       });
       if (count) await tx.leadActivity.create({ data: { tenantId: user.tenantId!, leadId: id, actorId: user.id, type: 'CLAIMED' } });
@@ -195,7 +192,7 @@ export class LeadsService {
     });
     if (!claimed) {
       // In their branch but taken: say so. Anywhere else: as if it did not exist.
-      const inBranch = await this.db.lead.count({ where: { id, tenantId: user.tenantId!, branchId: user.branchId! } });
+      const inBranch = await this.db.lead.count({ where: { id, tenantId: user.tenantId!, branchId: { in: user.branchIds } } });
       if (!inBranch) throw new NotFoundException('Lead not found');
       throw new ConflictException('This lead is no longer available');
     }
@@ -268,14 +265,12 @@ export class LeadsService {
   }
 
   /** Checks a branch and assignee belong together and to the client. Returns their names for the timeline. */
-  private async checkPlacement(tenantId: string, branchId: string | null, assigneeId: string | null) {
+  private async checkPlacement(user: AuthUser, tenantId: string, branchId: string | null, assigneeId: string | null) {
     if (assigneeId && !branchId) throw new BadRequestException('Choose a branch before an assignee');
     let branch: string | null = null;
     let assignee: string | null = null;
     if (branchId) {
-      const found = await this.db.branch.findFirst({ where: { id: branchId, tenantId, isActive: true }, select: { name: true } });
-      if (!found) throw new BadRequestException('Branch not found in this client');
-      branch = found.name;
+      branch = (await assertBranchAccess(this.db, user, tenantId, branchId)).name;
     }
     if (assigneeId) {
       const found = await this.db.user.findFirst({

@@ -13,6 +13,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { assertBranchAccess } from '../auth/branch-access.js';
 import { type AuthUser, CurrentUser, RequirePermission } from '../auth/decorators.js';
 import { hashPassword } from '../auth/password.js';
 import { audit, isUniqueViolation } from '../common/audit.js';
@@ -57,7 +58,7 @@ export class UsersService {
     if (!(await this.db.tenant.findUnique({ where: { id: tenantId }, select: { id: true } }))) {
       throw new NotFoundException('Client not found');
     }
-    await this.checkBranch(dto.role, dto.branchId ?? null, tenantId);
+    await this.checkBranch(user, dto.role, dto.branchId ?? null, tenantId);
 
     const passwordHash = await hashPassword(dto.password);
     const { password: _, ...details } = dto;
@@ -84,7 +85,7 @@ export class UsersService {
 
     const role = dto.role ?? target.role;
     const branchId = dto.branchId === undefined ? target.branchId : dto.branchId;
-    if (dto.role !== undefined || dto.branchId !== undefined) await this.checkBranch(role, branchId, target.tenantId!);
+    if (dto.role !== undefined || dto.branchId !== undefined) await this.checkBranch(user, role, branchId, target.tenantId!);
 
     return this.db.$transaction(async (tx) => {
       const updated = await tx.user.update({ where: { id }, data: plain(dto), select: fields });
@@ -97,13 +98,12 @@ export class UsersService {
     });
   }
 
-  private async checkBranch(role: Role, branchId: string | null, tenantId: string) {
+  private async checkBranch(user: AuthUser, role: Role, branchId: string | null, tenantId: string) {
     if (!branchId) {
       if (needsBranch(role)) throw new BadRequestException('Managers and telecallers need a branch');
       return;
     }
-    const branch = await this.db.branch.findFirst({ where: { id: branchId, tenantId, isActive: true } });
-    if (!branch) throw new BadRequestException('Branch not found in this client');
+    await assertBranchAccess(this.db, user, tenantId, branchId);
   }
 }
 
