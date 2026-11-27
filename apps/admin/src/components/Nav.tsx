@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarClock, Inbox, LayoutDashboard, type LucideIcon, Plug, Users } from "lucide-react";
+import { Building2, CalendarClock, Inbox, LayoutDashboard, type LucideIcon, Plug, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
@@ -17,6 +17,7 @@ const links: { href: string; label: string; icon: LucideIcon; roles?: Role[] }[]
   { href: "/staff", label: "Staff", icon: Users, roles: [...ADMINS, "MANAGER"] },
   { href: "/clients", label: "Clients & branches", icon: Building2, roles: ADMINS },
   { href: "/integrations", label: "Integrations", icon: Plug, roles: ADMINS },
+  { href: "/roles", label: "Roles & permissions", icon: ShieldCheck, roles: ["SUPER_ADMIN"] },
 ];
 
 function Links({ pathname, role }: { pathname: string; role?: Role }) {

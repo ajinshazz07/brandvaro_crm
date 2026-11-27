@@ -102,3 +102,8 @@ export type ApiActivity = {
 export type ApiLeadDetail = ApiLead & { activities: ApiActivity[] };
 
 export type LeadPage = { leads: ApiLead[]; total: number; page: number; pageSize: number };
+
+export type ApiRoles = {
+  roles: { key: Role; name: string; scope: "GLOBAL" | "TENANT" | "BRANCH" | "OWN"; permissions: string[] }[];
+  permissions: { key: string; description: string }[];
+};

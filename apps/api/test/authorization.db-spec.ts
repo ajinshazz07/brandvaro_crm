@@ -16,6 +16,7 @@ const X = randomUUID();
 /** Every protected route and the permission it needs, from the phase 3 design. */
 const ROUTES: [method: 'get' | 'post' | 'patch' | 'delete', path: string, permission: PermissionKey][] = [
   ['get', '/tenants', 'client.view'],
+  ['get', '/roles', 'client.manage'],
   ['post', '/tenants', 'client.manage'],
   ['patch', `/tenants/${X}`, 'client.manage'],
   ['get', '/branches', 'branch.view'],
