@@ -10,7 +10,6 @@ describe('Health (e2e)', () => {
   let databaseUp = true;
 
   beforeAll(async () => {
-    process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/test';
     // The database is stubbed so these tests run without a PostgreSQL server.
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(DatabaseService)
