@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Real Supabase settings: never commit
+/env/*.json
+!/env/*.example.json

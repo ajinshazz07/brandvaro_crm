@@ -60,7 +60,7 @@ class _SheetFrame extends StatelessWidget {
 
 Widget _dropdown(String label, String? value, List<String> items, ValueChanged<String?> onChanged) =>
     DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
       items: [for (final i in items) DropdownMenuItem(value: i, child: Text(i))],
@@ -115,7 +115,7 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
     final minutes = int.tryParse(_duration.text.trim());
     try {
       final needsClosure = await widget.repo.logCall(
-        leadId: widget.lead.id,
+        lead: widget.lead,
         outcome: _outcome!,
         remarks: _remarks.text,
         nextFollowup: _followup,
@@ -307,7 +307,7 @@ class _CloseSaleSheetState extends State<CloseSaleSheet> {
         children: [
           _dropdown('Closure reason *', _reason, LeadOptions.closureReasons, (v) => setState(() => _reason = v)),
           if (_reason == 'Other') _text(_other, 'Describe the reason *'),
-          _text(_remark, 'Final remark * (at least 10 characters)', lines: 3),
+          _text(_remark, _reason == 'Other' ? 'Final remark * (at least 10 characters)' : 'Final remark (optional detail)', lines: 3),
         ],
       );
 }

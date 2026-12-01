@@ -1,9 +1,22 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/api.dart';
+import '../core/config/supabase_config.dart';
 import '../models/app_user.dart';
 
+/// Supabase Auth of the existing project: web accounts sign in here unchanged.
+/// There is no registration: sign-up is disabled on the project and accounts
+/// are created by an administrator in the web app.
 class AuthRepository {
+  AppUser? _me;
+
+  /// The signed-in user, after [loadMe]. Never trust this for security.
+  AppUser get me {
+    final m = _me;
+    if (m == null || m.id != db.auth.currentUser?.id) throw const AppException('Please sign in again.');
+    return m;
+  }
+
   bool get hasSession => db.auth.currentSession != null;
 
   Stream<AuthChangeEvent> get events => db.auth.onAuthStateChange.map((s) => s.event);
@@ -13,26 +26,29 @@ class AuthRepository {
   }
 
   Future<void> sendPasswordReset(String email) async {
-    await api(() => db.auth.resetPasswordForEmail(email.trim()));
+    await api(() => db.auth.resetPasswordForEmail(email.trim(), redirectTo: SupabaseConfig.passwordResetUrl));
   }
 
   Future<void> signOut() async {
+    _me = null;
     try {
-      await db.auth.signOut();
+      // This device only: the same person may be working in the web app.
+      await db.auth.signOut(scope: SignOutScope.local);
     } catch (_) {
       // Signing out locally is enough if the network is down.
     }
   }
 
-  /// Who am I, and which roles do I have? (RLS returns only my own rows.)
+  /// Who am I, and which roles do I have?
   Future<AppUser> loadMe() async {
     final user = db.auth.currentUser;
     if (user == null) throw const AppException('Please sign in again');
 
     final profile = await api(
-      () => db.from('profiles').select('full_name, status').eq('id', user.id).maybeSingle(),
+      () => db.from('profiles').select('name, email, status').eq('id', user.id).maybeSingle(),
     );
-    if (profile == null || profile['status'] != 'active') {
+    if (profile == null) throw const AppException('This account is not linked to a workspace. Contact your manager.');
+    if (profile['status'] != 'active') {
       throw const AppException('This account is not active. Contact your manager.');
     }
 
@@ -40,17 +56,29 @@ class AuthRepository {
       () => db.from('user_roles').select('role, client_id, branch_id').eq('user_id', user.id),
     );
 
-    final roles = <RoleRow>[];
-    for (final r in rows) {
-      final role = AppRole.fromDb(r['role'] as String);
-      if (role != null) roles.add(RoleRow(role, r['client_id'] as String?, r['branch_id'] as String?));
+    final roles = [
+      for (final r in rows)
+        // A role this app does not know gets the least access, as on the web.
+        RoleRow(AppRole.fromDb(r['role'] as String) ?? AppRole.viewer, r['client_id'] as String?, r['branch_id'] as String?),
+    ];
+
+    final bdmClients = <String>{};
+    if (roles.any((r) => r.role == AppRole.bdm)) {
+      final own = await api(() => db.from('client_bdms').select('client_id').eq('bdm_user_id', user.id));
+      final viaBranch = await api(() => db.from('branches').select('client_id').eq('assigned_bdm_id', user.id));
+      for (final r in [...own, ...viaBranch]) {
+        bdmClients.add(r['client_id'] as String);
+      }
     }
 
-    return AppUser(
+    final email = (profile['email'] as String?) ?? user.email ?? '';
+    final name = (profile['name'] as String?)?.trim() ?? '';
+    return _me = AppUser(
       id: user.id,
-      email: user.email ?? '',
-      name: (profile['full_name'] as String?) ?? '',
+      email: email,
+      name: name.isEmpty ? email.split('@').first : name,
       roles: roles,
+      bdmClientIds: bdmClients.toList(),
     );
   }
 }

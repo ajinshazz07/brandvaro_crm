@@ -108,6 +108,12 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
   }
 
   Future<void> _whatsApp(Lead lead) async {
+    try {
+      await _repo.whatsAppClicked(lead.id);
+    } on AppException catch (e) {
+      if (mounted) showSnack(context, e.message);
+      return;
+    }
     final digits = (lead.phone ?? '').replaceAll(RegExp(r'\D'), '');
     await launchUrl(Uri.parse('https://wa.me/$digits'), mode: LaunchMode.externalApplication);
   }
@@ -147,7 +153,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       context: context,
       builder: (_) => PickerSheet(
         title: 'Assign to',
-        loader: () => _repo.branchTelecallers(lead.branchId!),
+        loader: () => _repo.branchTelecallers(lead),
         emptyText: 'No active telecallers in this branch',
       ),
     );
@@ -157,7 +163,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
   Future<void> _openRoute(Lead lead) async {
     final branchId = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => PickerSheet(title: 'Move to branch', loader: _repo.myBranches, emptyText: 'No branches'),
+      builder: (_) => PickerSheet(title: 'Move to branch', loader: () => _repo.routeBranches(lead.clientId), emptyText: 'No branches'),
     );
     if (branchId != null) await _run(() => _repo.route(lead.id, branchId), success: 'Lead routed');
   }
@@ -220,7 +226,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
             _info('Call attempts', '${l.callAttempts}'),
             if (l.firstResponseMins != null) _info('First response', '${l.firstResponseMins} min'),
             if (l.duplicateCount > 0) _info('Enquiries', '${l.duplicateCount + 1} times'),
-            if (l.closureReason != null) _info('Closed as', l.closureReason),
+            if (l.status == 'Sale Closed') _info('Final remark', l.finalRemark),
             if (l.lostReason != null) _info('Lost reason', l.lostReason),
           ]),
         ),
@@ -298,11 +304,13 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
 
   Widget _timelineRow(TimelineItem t) {
     final icon = switch (t.kind) {
-      'call' => Icons.call,
-      'status_change' => Icons.swap_horiz,
-      'remark' => Icons.notes,
-      'assigned' || 'picked' => Icons.person,
-      'sale_closed' => Icons.verified,
+      'call' || 'call_logged' || 'call_clicked' || 'head_tc_called' => Icons.call,
+      'whatsapp_clicked' || 'whatsapp_logged' => Icons.chat,
+      'status' || 'status_change' || 'terminal_transition' => Icons.swap_horiz,
+      'remark' || 'remark_added' || 'ai_summary_created' => Icons.notes,
+      'follow_up_created' || 'follow_up_completed' => Icons.event,
+      'lead_assigned' || 'lead_auto_assigned' || 'head_tc_picked' || 'head_tc_assigned' => Icons.person,
+      'closed' => Icons.verified,
       're_enquiry' => Icons.replay,
       _ => Icons.circle_outlined,
     };

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/config.dart';
+import '../../core/config/supabase_config.dart';
 import '../../models/app_user.dart';
 import '../auth/session_cubit.dart';
 
@@ -28,7 +28,7 @@ class SettingsPage extends StatelessWidget {
           const ListTile(
             leading: Icon(Icons.info_outline),
             title: Text('App version'),
-            subtitle: Text(Config.appVersion),
+            subtitle: Text(SupabaseConfig.appVersion),
           ),
           const Divider(),
           ListTile(

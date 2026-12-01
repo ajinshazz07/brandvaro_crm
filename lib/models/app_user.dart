@@ -1,9 +1,9 @@
-/// Order = priority. The highest role decides which home screen opens.
-/// (It is NOT permission — the server decides permission.)
+/// Order = priority, identical to the web app. The highest role decides which
+/// home screen opens. (It is NOT permission: row level security decides that.)
 enum AppRole {
   superAdmin('super_admin', 'Super admin'),
-  bdm('bdm', 'BDM'),
   owner('owner', 'Owner'),
+  bdm('bdm', 'BDM'),
   areaManager('area_manager', 'Area manager'),
   manager('manager', 'Branch manager'),
   headTelecaller('head_telecaller', 'Head telecaller'),
@@ -35,12 +35,33 @@ class AppUser {
   final String name;
   final List<RoleRow> roles;
 
-  const AppUser({required this.id, required this.email, required this.name, required this.roles});
+  /// Clients and branches a BDM reaches through client_bdms / assigned branches.
+  final List<String> bdmClientIds;
+
+  const AppUser({
+    required this.id,
+    required this.email,
+    required this.name,
+    required this.roles,
+    this.bdmClientIds = const [],
+  });
 
   AppRole get topRole => roles.map((r) => r.role).reduce((a, b) => a.index < b.index ? a : b);
+
+  String? get clientId {
+    for (final r in roles) {
+      if (r.clientId != null) return r.clientId;
+    }
+    return null;
+  }
+
+  List<String> get branchIds => {for (final r in roles) if (r.branchId != null) r.branchId!}.toList();
 
   bool get isTelecaller => topRole == AppRole.telecaller;
   bool get isHeadTelecaller => topRole == AppRole.headTelecaller;
   bool get isFieldStaff => isTelecaller || isHeadTelecaller;
   bool get isViewer => topRole == AppRole.viewer;
+
+  /// Roles the web lets work or reassign any lead they can see.
+  bool get isLeadManager => const {AppRole.superAdmin, AppRole.owner, AppRole.manager}.contains(topRole);
 }

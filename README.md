@@ -1,5 +1,12 @@
 # Auto Lead Pro — Flutter + Supabase (Phase 1)
 
+> **Current backend (Dec 2026):** this app uses the existing Supabase project shared with the web app.
+> Do **not** run the files in `supabase/` against that project: they describe an older, separate design
+> and clash with its tables. Sections below about `leads_v` and `rpc_*` describe that older design.
+>
+> Run: copy `env/supabase.example.json` to `env/supabase.json`, fill in the URL and the publishable (anon)
+> key, then `flutter run --dart-define-from-file=env/supabase.json`.
+
 This is the foundation of the rebuild described in the Developer Handover Blueprint:
 the cleaned database, every lead rule on the server, lead intake, and the
 telecaller / head telecaller / manager flow in a Flutter phone app.

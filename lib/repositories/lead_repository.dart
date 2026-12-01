@@ -1,58 +1,183 @@
-import '../core/api.dart';
-import '../models/lead.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Every lead read and write. Reads come from `leads_v` (filtered + masked
-/// on the server). Writes are `rpc_*` functions, which hold all the rules.
+import '../core/api.dart';
+import '../core/utils/lead_rules.dart';
+import '../models/app_user.dart';
+import '../models/lead.dart';
+import 'auth_repository.dart';
+import 'lead_metrics.dart';
+
+/// Every lead read and write, on the SAME tables and functions as the web app.
+/// Row level security filters reads; database triggers finish the writes
+/// (ownership, close stamps, follow-up cancelling). Write order matters here.
 class LeadRepository {
+  final AuthRepository _auth;
+  LeadRepository(this._auth);
+
+  static const _columns = 'id, client_id, branch_id, name, phone, email, model, model_name, payment_type, source, '
+      'campaign, status, temperature, assigned_to, picked_by, head_telecaller_id, head_tc_assigned_at, '
+      'head_tc_assigned_by, call_attempts, first_response_mins, next_followup, last_action_at, converted_at, '
+      'final_remark, remarks, lost_reason, duplicate_count, created_at';
+
+  AppUser get _me => _auth.me;
+  String _iso(DateTime d) => d.toUtc().toIso8601String();
+
   // ---------------- Reads ----------------
 
-  /// Tile numbers. Same server definition as [list], so tile == list.
   Future<Map<String, int>> counts(List<String> metrics) async {
-    final res = await api(() => db.rpc('rpc_metric_counts', params: {'p_metrics': metrics}));
-    return (res as Map).map((k, v) => MapEntry(k as String, (v as num).toInt()));
+    final unique = metrics.toSet().toList();
+    final me = _me;
+    final now = DateTime.now();
+    final values = await api(() => Future.wait([
+          for (final m in unique)
+            LeadMetrics.apply(db.from('leads').count(CountOption.exact), m, me, now).then((n) => n),
+        ]));
+    return {for (var i = 0; i < unique.length; i++) unique[i]: values[i]};
   }
 
   Future<List<Lead>> list(String metric, {String? search, int offset = 0, int limit = 30}) async {
-    final res = await api(() => db.rpc('rpc_metric_leads', params: {
-          'p_metric': metric,
-          'p_search': search,
-          'p_limit': limit,
-          'p_offset': offset,
-        }));
-    return (res as List).map((e) => Lead.fromJson(e as Map<String, dynamic>)).toList();
+    final me = _me;
+    var q = LeadMetrics.apply(db.from('leads').select(_columns), metric, me, DateTime.now());
+    final s = cleanSearch(search);
+    if (s.isNotEmpty) q = q.or('name.ilike.%$s%,phone.ilike.%$s%,model.ilike.%$s%');
+    final byFollowup = LeadMetrics.sortByFollowup(metric);
+    final rows = await api(() => q
+        .order(byFollowup ? 'next_followup' : 'created_at', ascending: byFollowup)
+        .order('id') // stable paging
+        .range(offset, offset + limit - 1));
+    return _withNames(rows);
   }
 
   Future<LeadDetail> detail(String leadId) async {
-    final res = await api(() => db.rpc('rpc_get_lead', params: {'p_lead': leadId})) as Map<String, dynamic>;
+    final row = await _row(leadId);
+    final results = await Future.wait<dynamic>([
+      _withNames([row]),
+      api(() => db
+          .from('lead_activity')
+          .select('kind, text, description, created_at, by_user_id')
+          .eq('lead_id', leadId)
+          .order('created_at', ascending: false)
+          .limit(100)),
+      _headTcActive(row['branch_id'] as String),
+    ]);
+    final lead = (results[0] as List<Lead>).first;
+    final activity = results[1] as List<Map<String, dynamic>>;
+    final names = await _profileNames([for (final a in activity) a['by_user_id'] as String?]);
     return LeadDetail(
-      Lead.fromJson(res['lead'] as Map<String, dynamic>),
-      (res['timeline'] as List).map((e) => TimelineItem.fromJson(e as Map<String, dynamic>)).toList(),
-      LeadPermissions.fromJson(res['can'] as Map<String, dynamic>),
+      lead,
+      [for (final a in activity) TimelineItem.fromJson({...a, 'user_name': names[a['by_user_id']]})],
+      permissionsFor(_me, row, headTcActive: results[2] as bool),
     );
   }
 
   Future<List<NamedItem>> myBranches() async {
-    final res = await api(() => db.rpc('rpc_my_branches'));
-    return (res as List).map((e) => NamedItem(e['id'] as String, e['name'] as String)).toList();
+    final me = _me;
+    var q = db.from('branches').select('id, name').eq('status', 'active');
+    if (me.isFieldStaff || me.topRole == AppRole.manager) {
+      if (me.branchIds.isNotEmpty) q = q.inFilter('id', me.branchIds);
+    }
+    final rows = await api(() => q.order('name'));
+    return [for (final r in rows) NamedItem(r['id'] as String, r['name'] as String)];
   }
 
-  Future<List<NamedItem>> branchTelecallers(String branchId) async {
-    final res = await api(() => db.rpc('rpc_branch_telecallers', params: {'p_branch': branchId}));
-    return (res as List).map((e) => NamedItem(e['user_id'] as String, e['full_name'] as String)).toList();
+  /// Other branches of the same client (a lead never moves between clients).
+  Future<List<NamedItem>> routeBranches(String clientId) async {
+    final rows = await api(
+      () => db.from('branches').select('id, name').eq('client_id', clientId).eq('status', 'active').order('name'),
+    );
+    return [for (final r in rows) NamedItem(r['id'] as String, r['name'] as String)];
   }
 
-  // ---------------- Actions ----------------
+  Future<List<NamedItem>> branchTelecallers(Lead lead) async {
+    final res = await api(
+      () async => await db.rpc('head_tc_list_branch_telecallers', params: {'_lead_id': lead.id}) as List,
+    );
+    if (res.isNotEmpty) {
+      return [
+        for (final e in res) NamedItem(e['user_id'] as String, (e['name'] ?? e['email'] ?? 'Telecaller') as String),
+      ];
+    }
+    // Owners are not covered by that function: read the roles they may see.
+    final roles = await api(() => db
+        .from('user_roles')
+        .select('user_id')
+        .eq('client_id', lead.clientId)
+        .eq('branch_id', lead.branchId!)
+        .eq('role', 'telecaller'));
+    final ids = {for (final r in roles) r['user_id'] as String}.toList();
+    if (ids.isEmpty) return [];
+    final people = await api(
+      () => db.from('profiles').select('id, name').inFilter('id', ids).eq('status', 'active').order('name'),
+    );
+    return [for (final p in people) NamedItem(p['id'] as String, p['name'] as String)];
+  }
 
-  Future<void> pick(String leadId) => api(() => db.rpc('rpc_pick_lead', params: {'p_lead': leadId}));
+  // ---------------- Ownership ----------------
+
+  Future<void> pick(String leadId) async {
+    final row = await _row(leadId);
+    final viaHeadTc = _me.isHeadTelecaller && await _headTcActive(row['branch_id'] as String);
+    await api(() async => await db.rpc(viaHeadTc ? 'head_tc_pick_lead' : 'pick_lead', params: {'_lead_id': leadId}));
+  }
+
+  Future<void> assign(String leadId, String userId) async {
+    final row = await _row(leadId);
+    if (_me.isHeadTelecaller && await _headTcActive(row['branch_id'] as String)) {
+      final again = row['assigned_to'] != null || row['head_tc_assigned_at'] != null;
+      await api(() async => await db.rpc(again ? 'head_tc_reassign_lead' : 'head_tc_assign_lead',
+          params: {'_lead_id': leadId, '_telecaller_id': userId}));
+      return;
+    }
+    await api(() async => await db.rpc('reassign_lead',
+        params: {'_lead_id': leadId, '_new_assignee': userId, '_reason': 'Assigned from mobile app'}));
+  }
+
+  Future<void> route(String leadId, String branchId) async {
+    await _updateLead(leadId, {'branch_id': branchId});
+    await _log(await _row(leadId), 'status', 'Lead moved to another branch');
+  }
+
+  // ---------------- Calls ----------------
 
   /// Takes the 90-second call lock and returns the number to dial.
-  Future<String> startCall(String leadId) async =>
-      (await api(() => db.rpc('rpc_start_call', params: {'p_lead': leadId}))) as String;
+  Future<String> startCall(String leadId) async {
+    final row = await _row(leadId);
+    final phone = row['phone'] as String? ?? '';
+    if (phone.isEmpty) throw const AppException('This lead has no phone number.');
+    await _acquireLock(leadId);
+    await _log(row, 'call_clicked', 'Call button tapped → $phone');
+    await _markHeadTcContact(row);
+    return phone;
+  }
 
-  /// Saves the whole call outcome in ONE server transaction.
+  Future<void> whatsAppClicked(String leadId) async {
+    final row = await _row(leadId);
+    await _log(row, 'whatsapp_clicked', 'WhatsApp button tapped → ${row['phone']}');
+    await _markHeadTcContact(row);
+  }
+
+  Future<String> _acquireLock(String leadId) async {
+    final res = await api(
+      () async => await db.rpc('acquire_call_lock', params: {'p_lead_id': leadId, 'p_ttl_seconds': 90}),
+    );
+    final lock = Map<String, dynamic>.from(res as Map);
+    if (lock['ok'] == true) return lock['attempt_id'] as String;
+    throw AppException(switch (lock['reason']) {
+      'locked_by_other' => 'Someone else is calling this lead right now.',
+      'unauthenticated' => 'Please sign in again.',
+      _ => "You can't call this lead. Pick it first or ask a manager to assign it to you.",
+    });
+  }
+
+  Future<void> _markHeadTcContact(Map<String, dynamic> row) async {
+    if (!_me.isHeadTelecaller || !await _headTcActive(row['branch_id'] as String)) return;
+    await api(() async => await db.rpc('head_tc_mark_called', params: {'_lead_id': row['id']}));
+  }
+
+  /// Saves a call outcome in the same order as the web app.
   /// Returns true when the app must open the Close Sale form next.
   Future<bool> logCall({
-    required String leadId,
+    required Lead lead,
     required String outcome,
     required String remarks,
     DateTime? nextFollowup,
@@ -61,18 +186,102 @@ class LeadRepository {
     String? paymentType,
     String? temperature,
   }) async {
-    final res = await api(() => db.rpc('rpc_log_call', params: {
-          'p_lead': leadId,
-          'p_outcome': outcome,
-          'p_remarks': remarks,
-          'p_next_followup': nextFollowup?.toUtc().toIso8601String(),
-          'p_duration_sec': durationSec,
-          'p_model': model,
-          'p_payment_type': paymentType,
-          'p_temperature': temperature,
-        })) as Map<String, dynamic>;
-    return res['needs_closure'] == true;
+    final text = remarks.trim();
+    if (text.length < 3) throw const AppException('Remarks must be at least 3 characters.');
+
+    if (outcome == 'Sale Closed') {
+      if (text.length < 10) throw const AppException('Final remark must be at least 10 characters.');
+      if (isBlockedClosureRemark(text)) throw const AppException('This remark is not valid for a closed sale.');
+      return true; // nothing is written until the closure form is confirmed
+    }
+
+    final now = DateTime.now();
+    final closedAs = closingOutcomes[outcome];
+    DateTime? next;
+    if (closedAs == null) {
+      if (nextFollowup != null) {
+        next = _checkedFollowup(nextFollowup, now);
+      } else if (LeadOptions.outcomesWithDefaultRetry.contains(outcome)) {
+        next = tomorrowTenIst(now);
+      } else if (LeadOptions.outcomesNeedingFollowup.contains(outcome)) {
+        throw const AppException('This outcome requires a next follow-up date and time.');
+      }
+    }
+
+    // 1. The attempt itself.
+    final attemptId = await _acquireLock(lead.id);
+    final modelName = _orNull(model);
+    final saved = await api(() => db
+        .from('call_attempts')
+        .update({
+          'outcome': outcome,
+          'remarks': text,
+          'next_followup_at': next == null ? null : _iso(next),
+          'duration_sec': durationSec,
+          'model_name': modelName,
+          'payment_type': paymentType,
+          'interest_level': temperature,
+          'submitted_at': _iso(now),
+          'locked_until': null,
+        })
+        .eq('id', attemptId)
+        .select('id'));
+    if (saved.isEmpty) throw const AppException('The call could not be saved. Please try again.');
+    await _closeStaleAttempts(lead.id, outcome);
+
+    // 2. Timeline. A trigger may close the lead when the remark is negative.
+    final before = await _row(lead.id);
+    await _log(before, 'call_logged', 'Call logged · $outcome · ${durationSec ?? 0}s · $text', required: true);
+    final fresh = await _row(lead.id);
+    final status = fresh['status'] as String;
+    final closedByTrigger = terminalStatuses.contains(status);
+
+    // 3. The lead.
+    final contacted = contactedOutcomes.contains(outcome);
+    var finalStatus = status;
+    if (closedAs != null) {
+      finalStatus = closedAs;
+    } else if (!closedByTrigger) {
+      if (outcome == 'Booking') finalStatus = 'Booking';
+      if (contacted && finalStatus == 'New') finalStatus = 'Contacted';
+    }
+    final terminal = terminalStatuses.contains(finalStatus);
+    final temp = terminal ? 'Cold' : classifyTemperature(text, outcome, finalStatus);
+    await _updateLead(lead.id, {
+      // The engagement trigger already counted this call (and its click).
+      // Like the web, one finished call counts once.
+      'call_attempts': lead.callAttempts + 1,
+      'last_action_at': _iso(now),
+      'remarks': text,
+      if (modelName != null) 'model_name': modelName,
+      if (paymentType != null) 'payment_type': paymentType,
+      if (temperature != null) 'interest_level': guardInterest(temperature, text, outcome, finalStatus),
+      if (temp != null) 'temperature': temp,
+      if (finalStatus != status) 'status': finalStatus,
+      if (contacted && fresh['first_response_mins'] == null)
+        'first_response_mins': minutesSince(lead.createdAt, now),
+    });
+
+    // 4. Follow-ups. Terminal leads: the database cancels them by itself.
+    if (!terminal) {
+      await _closePendingFollowups(lead.id, completed: contacted);
+      if (next != null) {
+        await _insertFollowup(fresh, next, source: 'call_outcome', notes: 'From call outcome: $outcome');
+      }
+    }
+    return false;
   }
+
+  Future<void> _closeStaleAttempts(String leadId, String outcome) async {
+    await api(() => db
+        .from('call_attempts')
+        .update({'submitted_at': _iso(DateTime.now()), 'locked_until': null, 'outcome': outcome})
+        .eq('lead_id', leadId)
+        .eq('staff_id', _me.id)
+        .isFilter('submitted_at', null));
+  }
+
+  // ---------------- Status ----------------
 
   Future<void> updateStatus({
     required String leadId,
@@ -81,36 +290,84 @@ class LeadRepository {
     DateTime? nextFollowup,
     String? lostReason,
     String? temperature,
-  }) =>
-      api(() => db.rpc('rpc_update_status', params: {
-            'p_lead': leadId,
-            'p_status': status,
-            'p_remarks': remarks,
-            'p_next_followup': nextFollowup?.toUtc().toIso8601String(),
-            'p_lost_reason': lostReason,
-            'p_temperature': temperature,
-          }));
+  }) async {
+    final text = remarks.trim();
+    if (text.length < 3) throw const AppException('Remarks must be at least 3 characters.');
+    if (status == 'Sale Closed') throw const AppException('Use Close sale to close a lead.');
+    if (status == 'Lost' && lostReason == null) throw const AppException('Choose a lost reason.');
+    final now = DateTime.now();
+    final terminal = terminalStatuses.contains(status);
+    if (status == 'Follow-up' && nextFollowup == null) throw const AppException('Choose the follow-up date.');
+    final next = terminal || nextFollowup == null ? null : _checkedFollowup(nextFollowup, now);
 
+    final row = await _row(leadId);
+    final old = row['status'] as String;
+    if (verifiedCallStatuses.contains(status) && status != old && !await _hasConnectedCall(leadId)) {
+      throw const AppException('Log a connected call first to verify this outcome.');
+    }
+
+    await _updateLead(leadId, {
+      'status': status,
+      'remarks': text,
+      'last_action_at': _iso(now),
+      if (temperature != null) 'interest_level': guardInterest(temperature, text, null, status),
+      if (temperature != null) 'temperature': guardInterest(temperature, text, null, status),
+      if (terminal) 'lost_reason': lostReason ?? text,
+      if (terminal) ...{'next_followup': null, 'next_follow_up_date': null, 'next_follow_up_time': null},
+    });
+    await _log(row, 'remark_added', 'Original Remark:\n$text');
+    if (old != status) {
+      await _log(row, 'status', 'Status: $old → $status${lostReason == null ? '' : ' · reason: $lostReason'}');
+    }
+    if (next != null) {
+      await _closePendingFollowups(leadId, completed: false);
+      await _insertFollowup(row, next, source: 'manual', notes: text);
+    }
+  }
+
+  /// The only way to reach "Sale Closed".
   Future<void> closeSale({
     required String leadId,
     required String reason,
     required String finalRemark,
     String? reasonOther,
-  }) =>
-      api(() => db.rpc('rpc_close_sale', params: {
-            'p_lead': leadId,
-            'p_reason': reason,
-            'p_final_remark': finalRemark,
-            'p_reason_other': reasonOther,
-          }));
+  }) async {
+    final String remark;
+    try {
+      remark = closureRemark(reason, reason == 'Other' ? [reasonOther ?? '', finalRemark].join(' ').trim() : finalRemark);
+    } on FormatException catch (e) {
+      throw AppException(e.message);
+    }
+    final row = await _row(leadId);
+    final now = _iso(DateTime.now());
+    final headTc = row['head_telecaller_id'] ?? row['head_tc_assigned_by'];
+    await _updateLead(leadId, {
+      'status': 'Sale Closed',
+      'converted_at': now,
+      'closed_by': _me.id,
+      'closed_client_id': row['client_id'],
+      'closed_branch_id': row['branch_id'],
+      if (headTc != null) 'closed_head_telecaller_id': headTc,
+      'remarks': remark,
+      'next_followup': null,
+      'next_follow_up_date': null,
+      'next_follow_up_time': null,
+      'last_action_at': now,
+    });
+    final check = await _row(leadId);
+    if (check['status'] != 'Sale Closed') throw const AppException('The sale was not saved. Please try again.');
+    await _log(row, 'status', 'Status: ${row['status']} → Sale Closed · closure: $reason');
+    await _log(row, 'closed', 'Sale closed by ${_me.name} · $reason');
+    try {
+      await _closeStaleAttempts(leadId, 'Sale Closed');
+    } on AppException {
+      // The sale is saved; an open attempt only holds a 90-second lock.
+    }
+  }
 
-  Future<void> assign(String leadId, String userId) =>
-      api(() => db.rpc('rpc_assign_lead', params: {'p_lead': leadId, 'p_user': userId}));
+  // ---------------- Add lead ----------------
 
-  Future<void> route(String leadId, String branchId) =>
-      api(() => db.rpc('rpc_route_lead', params: {'p_lead': leadId, 'p_branch': branchId}));
-
-  /// Returns the server result: status = created | re_enquiry | duplicate_found.
+  /// Returns status = created | re_enquiry | duplicate_found.
   Future<Map<String, dynamic>> addLead({
     required String branchId,
     required String name,
@@ -120,15 +377,245 @@ class LeadRepository {
     String? remarks,
     bool confirmDuplicate = false,
   }) async {
-    final res = await api(() => db.rpc('rpc_add_lead', params: {
-          'p_branch': branchId,
-          'p_name': name,
-          'p_phone': phone,
-          'p_model': model,
-          'p_source': source,
-          'p_remarks': remarks,
-          'p_confirm_duplicate': confirmDuplicate,
-        }));
-    return Map<String, dynamic>.from(res as Map);
+    final me = _me;
+    if (name.trim().isEmpty) throw const AppException('Enter the customer name.');
+    final cleanPhone = phone.replaceAll(RegExp(r'\s+'), '');
+    if (!RegExp(r'^[+\d][\d-]{6,}$').hasMatch(cleanPhone)) throw const AppException('Phone number looks invalid.');
+
+    final branch = await api(
+      () => db.from('branches').select('client_id, city, assigned_bdm_id, lead_handling_mode').eq('id', branchId).maybeSingle(),
+    );
+    if (branch == null) throw const AppException('You cannot add leads to this branch.');
+    final clientId = branch['client_id'] as String;
+
+    final digits = cleanPhone.replaceAll(RegExp(r'\D'), '');
+    final tail = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+    final dup = await api(() => db
+        .from('leads')
+        .select('id, client_id, branch_id, remarks')
+        .eq('client_id', clientId)
+        .isFilter('deleted_at', null)
+        .ilike('phone', '%$tail%')
+        .limit(1)
+        .maybeSingle());
+    if (dup != null) {
+      if (!confirmDuplicate) return {'status': 'duplicate_found', 'lead_id': dup['id'], 'visible': true};
+      final note = _orNull(remarks) ?? 'New ${source ?? 'offline'} enquiry from ${name.trim()}';
+      final stamp = '${istDate(DateTime.now())} ${istTime(DateTime.now()).substring(0, 5)}';
+      await _updateLead(dup['id'] as String, {
+        'remarks': '${(dup['remarks'] as String?) ?? ''}\n[$stamp · ${me.name}] $note'.trim(),
+        'last_action_at': _iso(DateTime.now()),
+      });
+      await _log(dup, 'remark', note);
+      return {'status': 're_enquiry', 'lead_id': dup['id'], 'visible': true};
+    }
+
+    final headTcQueue = branch['lead_handling_mode'] == 'head_telecaller' && await _headTcActive(branchId);
+    final assignee = me.isTelecaller && !headTcQueue ? me.id : null;
+    String? bdm;
+    if (assignee == null && !headTcQueue) {
+      try {
+        bdm = await api(() async =>
+            await db.rpc('pick_lead_assignee', params: {'_branch_id': branchId, '_client_id': clientId}) as String?);
+      } on AppException {
+        // Routing metadata only; the lead can still be saved.
+      }
+    }
+    final values = {
+      'client_id': clientId,
+      'branch_id': branchId,
+      'assigned_to': assignee,
+      'routed_bdm_id': bdm,
+      'auto_assigned': bdm != null,
+      'owner_locked': false,
+      'name': name.trim(),
+      'phone': cleanPhone,
+      'city': branch['city'],
+      'model': _orNull(model),
+      'source': source ?? 'Walk-In',
+      'source_provider': 'Manual / Offline',
+      'status': 'New',
+      'temperature': 'Cold',
+      'priority': 'Medium',
+      'last_action_at': _iso(DateTime.now()),
+      'remarks': _orNull(remarks),
+      'score': 30,
+    };
+    if (me.isTelecaller && headTcQueue) {
+      // The lead goes to the Head Telecaller queue, which this user cannot
+      // read, so the saved row cannot be returned.
+      await api(() async => await db.from('leads').insert(values));
+      return {'status': 'created', 'lead_id': null};
+    }
+    final row = await api(() => db.from('leads').insert(values).select('id, client_id, branch_id').single());
+    await _log(row, 'created', 'Lead created by ${me.name} (Manual / Offline · ${values['source']})');
+    return {'status': 'created', 'lead_id': row['id']};
   }
+
+  // ---------------- Helpers ----------------
+
+  String? _orNull(String? s) => s == null || s.trim().isEmpty ? null : s.trim();
+
+  DateTime _checkedFollowup(DateTime d, DateTime now) {
+    final problem = followupProblem(d, now);
+    if (problem != null) throw AppException(problem);
+    return toBusinessHours(d);
+  }
+
+  Future<Map<String, dynamic>> _row(String leadId) async {
+    final row = await api(
+      () => db.from('leads').select(_columns).eq('id', leadId).isFilter('deleted_at', null).maybeSingle(),
+    );
+    if (row == null) throw const AppException('This lead is not available to you any more.');
+    return row;
+  }
+
+  /// RLS hides a forbidden update as "0 rows": treat that as a failure.
+  Future<void> _updateLead(String leadId, Map<String, dynamic> patch) async {
+    final rows = await api(() => db.from('leads').update(patch).eq('id', leadId).select('id'));
+    if (rows.isEmpty) {
+      throw const AppException(
+        'You are not allowed to update this lead. Pick it first, or ask a manager to assign it to you.',
+      );
+    }
+  }
+
+  /// Timeline entry. Optional entries must not undo a saved change.
+  Future<void> _log(Map<String, dynamic> row, String kind, String text, {bool required = false}) async {
+    try {
+      await api(() async => await db.from('lead_activity').insert({
+            'lead_id': row['id'],
+            'client_id': row['client_id'],
+            'branch_id': row['branch_id'],
+            'by_user_id': _me.id,
+            'kind': kind,
+            'text': text,
+            'activity_type': kind,
+            'description': text,
+          }));
+    } on AppException {
+      if (required) rethrow;
+    }
+  }
+
+  Future<bool> _hasConnectedCall(String leadId) async {
+    final rows = await api(() => db
+        .from('call_attempts')
+        .select('id')
+        .eq('lead_id', leadId)
+        .inFilter('outcome', contactedOutcomes.toList())
+        .limit(1));
+    return rows.isNotEmpty;
+  }
+
+  Future<void> _closePendingFollowups(String leadId, {required bool completed}) async {
+    final pending = await api(() => db
+        .from('lead_follow_ups')
+        .select('id')
+        .eq('lead_id', leadId)
+        .eq('status', 'pending')
+        .order('created_at', ascending: false));
+    final ids = [for (final p in pending) p['id'] as String];
+    if (ids.isEmpty) return;
+    if (completed) {
+      final newest = ids.removeAt(0);
+      await api(() async => await db.from('lead_follow_ups').update({
+            'status': 'completed',
+            'completed_at': _iso(DateTime.now()),
+            'completed_by_user_id': _me.id,
+            'completed_method': 'call_logged',
+          }).eq('id', newest));
+    }
+    if (ids.isNotEmpty) {
+      await api(() async => await db.from('lead_follow_ups').update({'status': 'superseded'}).inFilter('id', ids));
+    }
+  }
+
+  Future<void> _insertFollowup(Map<String, dynamic> row, DateTime due, {required String source, String? notes}) async {
+    await api(() async => await db.from('lead_follow_ups').insert({
+          'lead_id': row['id'],
+          'client_id': row['client_id'],
+          'branch_id': row['branch_id'],
+          'assigned_staff': row['assigned_to'],
+          'followup_date': istDate(due),
+          'followup_time': istTime(due),
+          'due_at': _iso(due),
+          'source': source,
+          'status': 'pending',
+          'notes': notes,
+          'created_by_user_id': _me.id,
+        }));
+    await _updateLead(row['id'] as String, {
+      'next_followup': _iso(due),
+      'next_follow_up_date': istDate(due),
+      'next_follow_up_time': istTime(due),
+    });
+    await _log(row, 'follow_up_created', 'Follow-up created (${source == 'manual' ? 'Manual' : 'Call outcome'})');
+  }
+
+  Future<bool> _headTcActive(String branchId) async =>
+      await api(() async => await db.rpc('branch_has_active_head_tc', params: {'_branch_id': branchId})) == true;
+
+  Future<List<Lead>> _withNames(List<Map<String, dynamic>> rows) async {
+    final branches = await _branchNames([for (final r in rows) r['branch_id'] as String?]);
+    final people = await _profileNames([for (final r in rows) r['assigned_to'] as String?]);
+    final me = _me;
+    return [
+      for (final r in rows)
+        Lead.fromJson({
+          ...r,
+          'branch_name': branches[r['branch_id']],
+          'assignee_name': r['assigned_to'] == null ? null : (people[r['assigned_to']] ?? 'Assigned'),
+          'phone_visible': canSeePhone(me, r),
+          'phone': canSeePhone(me, r) ? r['phone'] : maskPhone(r['phone'] as String?),
+        }),
+    ];
+  }
+
+  Future<Map<String, String>> _branchNames(List<String?> ids) async {
+    final wanted = ids.nonNulls.toSet().toList();
+    if (wanted.isEmpty) return {};
+    final rows = await api(() => db.from('branches').select('id, name').inFilter('id', wanted));
+    return {for (final r in rows) r['id'] as String: r['name'] as String};
+  }
+
+  /// Telecallers may read only their own profile, so some names stay unknown.
+  Future<Map<String, String>> _profileNames(List<String?> ids) async {
+    final wanted = ids.nonNulls.toSet().toList();
+    if (wanted.isEmpty) return {};
+    final rows = await api(() => db.from('profiles').select('id, name').inFilter('id', wanted));
+    return {for (final r in rows) r['id'] as String: (r['name'] as String?) ?? ''};
+  }
+}
+
+/// Web rule: telecallers (and viewers) see a number only on their own leads.
+bool canSeePhone(AppUser me, Map<String, dynamic> row) {
+  if (!me.isTelecaller && !me.isViewer) return true;
+  return row['assigned_to'] == me.id || row['picked_by'] == me.id;
+}
+
+/// Which buttons to show, mirroring the web's lead page.
+LeadPermissions permissionsFor(AppUser me, Map<String, dynamic> row, {required bool headTcActive}) {
+  final status = row['status'] as String;
+  final open = !terminalStatuses.contains(status);
+  final owner = row['assigned_to'] == me.id;
+  final unowned = row['assigned_to'] == null && row['picked_by'] == null && row['head_telecaller_id'] == null;
+  final headTcMode = me.isHeadTelecaller && headTcActive;
+  final headTcMine = me.isHeadTelecaller && row['head_telecaller_id'] == me.id;
+
+  final bool pick;
+  if (me.isHeadTelecaller) {
+    pick = unowned && row['head_tc_assigned_at'] == null;
+  } else {
+    pick = me.isTelecaller && unowned && !headTcActive;
+  }
+  final work = me.isLeadManager || (headTcMode ? headTcMine : owner && me.isFieldStaff);
+
+  return LeadPermissions(
+    pick: open && pick,
+    work: open && work,
+    assign: open && (me.isLeadManager || headTcMine) && row['branch_id'] != null,
+    route: open && const {AppRole.superAdmin, AppRole.owner}.contains(me.topRole),
+    reopen: !open && status != 'Sale Closed' && me.isLeadManager,
+  );
 }
