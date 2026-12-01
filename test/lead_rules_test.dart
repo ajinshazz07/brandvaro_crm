@@ -3,6 +3,7 @@ import 'package:auto_lead_pro/core/config/supabase_config.dart';
 import 'package:auto_lead_pro/core/utils/lead_rules.dart';
 import 'package:auto_lead_pro/main.dart';
 import 'package:auto_lead_pro/models/app_user.dart';
+import 'package:auto_lead_pro/repositories/auth_repository.dart';
 import 'package:auto_lead_pro/repositories/lead_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -74,6 +75,13 @@ void main() {
     expect(permissionsFor(m, lead(status: 'Lost'), headTcActive: false).reopen, isTrue);
     expect(permissionsFor(m, lead(status: 'Sale Closed'), headTcActive: false).reopen, isFalse);
     expect(permissionsFor(user(AppRole.viewer), lead(assigned: 'me'), headTcActive: false).work, isFalse);
+  });
+
+  test('nobody can move a lead to another branch until it is confirmed', () {
+    for (final r in AppRole.values) {
+      expect(permissionsFor(user(r), lead(), headTcActive: false).route, isFalse, reason: r.name);
+    }
+    expect(LeadRepository(AuthRepository()).route('l', 'b'), throwsA(isA<AppException>()));
   });
 
   test('role priority equals the web', () {

@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 /// Prints every Supabase request and response to the console.
-/// Used in debug builds only (see main.dart): responses hold customer data.
-/// Headers are never printed; passwords and tokens are replaced by ***.
+/// Used in debug builds only (see main.dart). Headers are never printed.
+/// Passwords and tokens, and customer data (names, phones, emails, free text),
+/// are replaced by ***.
 class ApiLogClient extends http.BaseClient {
   final http.Client _inner;
   final void Function(String line) _log;
@@ -22,6 +23,23 @@ class ApiLogClient extends http.BaseClient {
     'token', 'token_hash', 'hashed_token', 'id_token', 'apikey', 'api_key', 'authorization', 'secret', 'code',
     'auth_code', 'code_verifier', 'code_challenge', 'nonce', 'captcha_token',
   };
+  /// Customer or staff details.
+  static const _personalKeys = {
+    'name', 'full_name', 'first_name', 'last_name', 'customer_name', 'staff_name', 'manager_name', 'display_name',
+    'phone', 'phone_number', 'mobile', 'email', 'address', 'city', 'remarks', 'final_remark', 'text', 'description',
+    'notes', 'note', 'p_search', 'raw_payload', 'lead_source_metadata', 'user_metadata', 'identities', 'identity_data', 'payload',
+  };
+
+  /// Here `name` is a dealership or branch, not a person.
+  static final _businessPath = RegExp(r'/rest/v1/(branches|clients)$');
+
+  static final _email = RegExp(r'[\w.+-]+@[\w-]+\.[\w.-]+');
+  static final _phone = RegExp(r'(?<![\w.:-])\+?\d(?:[ -]?\d){9,13}(?![\w.:-])');
+  static final _rowDump = RegExp(r'(Failing row contains|Key) \(.*', dotAll: true);
+  static final _like = RegExp(r'(i?like)\.[^,)&]*');
+  static final _personalFilter =
+      RegExp(r'\b(name|phone|email|remarks|city)(=|\.)(not\.)?(eq|neq|in|is|match|imatch)\.[^,)&]*');
+
   static final _jwt = RegExp(r'eyJ[\w-]{8,}\.[\w-]+\.[\w-]*');
   static final _key = RegExp(r'sb_(secret|publishable)_[\w-]+');
 
@@ -43,7 +61,7 @@ class ApiLogClient extends http.BaseClient {
       // The body can be read once, so read it here and hand on a copy.
       final bytes = await res.stream.toBytes();
       _print(() => '$head (${watch.elapsedMilliseconds} ms)${_range(res)}'
-          '${bytes.isEmpty ? '' : '\n${_pretty(utf8.decode(bytes, allowMalformed: true))}'}');
+          '${bytes.isEmpty ? '' : '\n${_pretty(utf8.decode(bytes, allowMalformed: true), request.url)}'}');
       return http.StreamedResponse(
         http.ByteStream.fromBytes(bytes),
         res.statusCode,
@@ -55,7 +73,7 @@ class ApiLogClient extends http.BaseClient {
         reasonPhrase: res.reasonPhrase,
       );
     } catch (e) {
-      _print(() => '[API #$id] ✗ $label (${watch.elapsedMilliseconds} ms) ${_hideTokens('$e')}');
+      _print(() => '[API #$id] ✗ $label (${watch.elapsedMilliseconds} ms) ${_hideLoose(e is http.ClientException ? e.message : '${e.runtimeType}')}');
       rethrow;
     }
   }
@@ -80,27 +98,34 @@ class ApiLogClient extends http.BaseClient {
     } catch (_) {
       // Show it encoded.
     }
-    return _hideTokens('${url.path}?$query');
+    query = query
+        .replaceAllMapped(_like, (m) => '${m[1]}.***')
+        .replaceAllMapped(_personalFilter, (m) => '${m[1]}${m[2]}${m[3] ?? ''}${m[4]}.***');
+    return _hideLoose('${url.path}?$query');
   }
 
   String _requestBody(http.BaseRequest r) =>
-      r is http.Request && r.body.isNotEmpty ? '\n${_pretty(r.body)}' : '';
+      r is http.Request && r.body.isNotEmpty ? '\n${_pretty(r.body, r.url)}' : '';
 
-  String _pretty(String text) {
+  String _pretty(String text, Uri url) {
     try {
-      return _hideTokens(const JsonEncoder.withIndent('  ').convert(_redact(jsonDecode(text))));
+      return _hideTokens(const JsonEncoder.withIndent('  ')
+          .convert(_redact(jsonDecode(text), _businessPath.hasMatch(url.path))));
     } catch (_) {
-      return _hideTokens(text);
+      return _hideLoose(text);
     }
   }
 
-  Object? _redact(Object? v) => switch (v) {
+  Object? _redact(Object? v, bool business) => switch (v) {
         Map() => {
             for (final e in v.entries)
               // "code" is also the error code of a failed call: numbers and short codes are useful there.
-              '${e.key}': _isSecret('${e.key}', e.value, v) ? '***' : _redact(e.value),
+              '${e.key}': _isSecret('${e.key}', e.value, v) || _isPersonal('${e.key}', e.value, business)
+                  ? '***'
+                  : _redact(e.value, business),
           },
-        List() => [for (final x in v) _redact(x)],
+        List() => [for (final x in v) _redact(x, business)],
+        String() => _hideLoose(v),
         _ => v,
       };
 
@@ -108,6 +133,17 @@ class ApiLogClient extends http.BaseClient {
     if (value == null || !_secretKeys.contains(key.toLowerCase())) return false;
     return !(key == 'code' && (parent.containsKey('message') || parent.containsKey('msg')));
   }
+
+  bool _isPersonal(String key, Object? value, bool business) {
+    if (value == null || !_personalKeys.contains(key.toLowerCase())) return false;
+    return !(business && key == 'name');
+  }
+
+  /// Text that may carry personal data outside a known field.
+  String _hideLoose(String s) => _hideTokens(s)
+      .replaceAllMapped(_rowDump, (m) => '${m[1]} ***')
+      .replaceAll(_email, '***')
+      .replaceAll(_phone, '***');
 
   String _hideTokens(String s) => s.replaceAll(_jwt, '***').replaceAll(_key, '***');
 

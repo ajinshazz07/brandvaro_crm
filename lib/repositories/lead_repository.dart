@@ -135,7 +135,9 @@ class LeadRepository {
         params: {'_lead_id': leadId, '_new_assignee': userId, '_reason': 'Assigned from mobile app'}));
   }
 
+  /// Off until the owner confirms the rule: see [branchMoveEnabled].
   Future<void> route(String leadId, String branchId) async {
+    if (!branchMoveEnabled) throw const AppException('Moving a lead to another branch is not available.');
     await _updateLead(leadId, {'branch_id': branchId});
     await _log(await _row(leadId), 'status', 'Lead moved to another branch');
   }
@@ -597,6 +599,10 @@ bool canSeePhone(AppUser me, Map<String, dynamic> row) {
   return row['assigned_to'] == me.id || row['picked_by'] == me.id;
 }
 
+/// The web moves leads between branches only from its review page, by writing
+/// the lead directly. Keep this off until a secured action is confirmed.
+const branchMoveEnabled = false;
+
 /// Which buttons to show, mirroring the web's lead page.
 LeadPermissions permissionsFor(AppUser me, Map<String, dynamic> row, {required bool headTcActive}) {
   final status = row['status'] as String;
@@ -618,7 +624,7 @@ LeadPermissions permissionsFor(AppUser me, Map<String, dynamic> row, {required b
     pick: open && pick,
     work: open && work,
     assign: open && (me.isLeadManager || headTcMine) && row['branch_id'] != null,
-    route: open && const {AppRole.superAdmin, AppRole.owner}.contains(me.topRole),
+    route: branchMoveEnabled && open && const {AppRole.superAdmin, AppRole.owner}.contains(me.topRole),
     reopen: !open && status != 'Sale Closed' && me.isLeadManager,
   );
 }

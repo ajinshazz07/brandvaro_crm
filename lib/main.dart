@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config/supabase_config.dart';
+import 'core/storage/secure_session_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/api_log_client.dart';
 import 'features/auth/login_page.dart';
@@ -46,12 +47,16 @@ Future<String?> _startSupabase() async {
     await Supabase.initialize(
       url: SupabaseConfig.url,
       publishableKey: SupabaseConfig.publishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureSessionStorage.forProject(SupabaseConfig.url),
+        pkceAsyncStorage: const SecurePkceStorage(),
+      ),
       // Console logging of every API call, in debug builds only.
       httpClient: kDebugMode ? ApiLogClient() : null,
     );
     return null;
   } catch (e) {
-    debugPrint('Supabase failed to start: $e');
+    debugPrint('Supabase failed to start: ${e.runtimeType}');
     return 'The app could not start. Please close and open it again.';
   }
 }
