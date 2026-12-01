@@ -1,0 +1,62 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../core/api.dart';
+import '../../models/lead.dart';
+import '../../repositories/lead_repository.dart';
+
+class LeadListState {
+  final List<Lead> items;
+  final bool loading;      // first page
+  final bool loadingMore;  // next pages
+  final bool hasMore;
+  final String? error;
+
+  const LeadListState({
+    this.items = const [],
+    this.loading = true,
+    this.loadingMore = false,
+    this.hasMore = true,
+    this.error,
+  });
+
+  LeadListState copyWith({List<Lead>? items, bool? loading, bool? loadingMore, bool? hasMore, String? error}) =>
+      LeadListState(
+        items: items ?? this.items,
+        loading: loading ?? this.loading,
+        loadingMore: loadingMore ?? this.loadingMore,
+        hasMore: hasMore ?? this.hasMore,
+        error: error,
+      );
+}
+
+/// A paginated list for ONE metric (the same metric as the tile).
+class LeadListCubit extends Cubit<LeadListState> {
+  static const _pageSize = 30;
+  final LeadRepository _repo;
+  final String metric;
+  String _search = '';
+
+  LeadListCubit(this._repo, this.metric) : super(const LeadListState());
+
+  Future<void> load({String? search, bool silent = false}) async {
+    if (search != null) _search = search;
+    if (!silent) emit(const LeadListState(loading: true));
+    try {
+      final items = await _repo.list(metric, search: _search, limit: _pageSize);
+      emit(LeadListState(items: items, loading: false, hasMore: items.length == _pageSize));
+    } on AppException catch (e) {
+      emit(LeadListState(loading: false, error: e.message, hasMore: false));
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (state.loading || state.loadingMore || !state.hasMore) return;
+    emit(state.copyWith(loadingMore: true));
+    try {
+      final more = await _repo.list(metric, search: _search, offset: state.items.length, limit: _pageSize);
+      emit(state.copyWith(items: [...state.items, ...more], loadingMore: false, hasMore: more.length == _pageSize));
+    } on AppException {
+      emit(state.copyWith(loadingMore: false, hasMore: false));
+    }
+  }
+}

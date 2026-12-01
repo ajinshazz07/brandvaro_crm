@@ -1,0 +1,58 @@
+import 'package:flutter/material.dart';
+
+import '../../models/app_user.dart';
+import '../leads/lead_list_page.dart';
+import '../settings/settings_page.dart';
+import '../workboard/workboard_page.dart';
+
+/// Bottom navigation. Same four tabs for everyone; what they show
+/// depends on the role (own leads for field staff, branch for managers).
+class HomeShell extends StatefulWidget {
+  final AppUser user;
+  const HomeShell({super.key, required this.user});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.user;
+    final field = u.isFieldStaff;
+
+    final pages = [
+      WorkboardPage(user: u),
+      LeadListPage(
+        key: const ValueKey('leads'),
+        metric: field ? 'my_open' : 'open',
+        title: field ? 'My Leads' : 'Leads',
+        user: u,
+        showAddButton: !u.isViewer,
+      ),
+      LeadListPage(
+        key: const ValueKey('today'),
+        metric: field ? 'my_today_missed' : 'today_missed',
+        title: 'Today & Missed',
+        user: u,
+      ),
+      SettingsPage(user: u),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(index: _tab, children: pages),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: field ? 'Workboard' : 'Dashboard'),
+          const NavigationDestination(icon: Icon(Icons.people_alt_outlined), label: 'Leads'),
+          const NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Today'),
+          const NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,352 @@
+import 'package:flutter/material.dart';
+
+import '../../core/api.dart';
+import '../../core/widgets.dart';
+import '../../models/lead.dart';
+import '../../repositories/lead_repository.dart';
+
+/// Common frame for every bottom sheet: title, fields, error, Save button.
+/// The server checks every rule; its message is shown in [error].
+class _SheetFrame extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+  final String? error;
+  final bool busy;
+  final String saveLabel;
+  final VoidCallback onSave;
+
+  const _SheetFrame({
+    required this.title,
+    required this.children,
+    required this.error,
+    required this.busy,
+    required this.onSave,
+    this.saveLabel = 'Save',
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 16),
+                for (final c in children) ...[c, const SizedBox(height: 12)],
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  ),
+                FilledButton(
+                  onPressed: busy ? null : onSave,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: busy
+                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Text(saveLabel),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+Widget _dropdown(String label, String? value, List<String> items, ValueChanged<String?> onChanged) =>
+    DropdownButtonFormField<String>(
+      value: value,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+      items: [for (final i in items) DropdownMenuItem(value: i, child: Text(i))],
+      onChanged: onChanged,
+    );
+
+Widget _text(TextEditingController c, String label, {int lines = 1, TextInputType? type}) => TextField(
+      controller: c,
+      maxLines: lines,
+      keyboardType: type,
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+    );
+
+// ---------------------------------------------------------------------
+// Call outcome. ONE save → ONE server transaction.
+// Pops `true` if the outcome was "Sale Closed" (open the closure form next).
+// ---------------------------------------------------------------------
+class CallOutcomeSheet extends StatefulWidget {
+  final Lead lead;
+  final LeadRepository repo;
+  const CallOutcomeSheet({super.key, required this.lead, required this.repo});
+
+  @override
+  State<CallOutcomeSheet> createState() => _CallOutcomeSheetState();
+}
+
+class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
+  String? _outcome;
+  DateTime? _followup;
+  String? _temperature;
+  String? _payment;
+  late final _remarks = TextEditingController();
+  late final _model = TextEditingController(text: widget.lead.model ?? '');
+  final _duration = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _remarks.dispose();
+    _model.dispose();
+    _duration.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_outcome == null) return setState(() => _error = 'Choose the call outcome');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final minutes = int.tryParse(_duration.text.trim());
+    try {
+      final needsClosure = await widget.repo.logCall(
+        leadId: widget.lead.id,
+        outcome: _outcome!,
+        remarks: _remarks.text,
+        nextFollowup: _followup,
+        durationSec: minutes == null ? null : minutes * 60,
+        model: _model.text,
+        paymentType: _payment,
+        temperature: _temperature,
+      );
+      if (mounted) Navigator.of(context).pop(needsClosure);
+    } on AppException catch (e) {
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final needsFollowup = LeadOptions.outcomesNeedingFollowup.contains(_outcome);
+    final defaultRetry = LeadOptions.outcomesWithDefaultRetry.contains(_outcome);
+    return _SheetFrame(
+      title: 'How did the call go?',
+      error: _error,
+      busy: _busy,
+      onSave: _save,
+      children: [
+        _dropdown('Outcome *', _outcome, LeadOptions.callOutcomes, (v) => setState(() => _outcome = v)),
+        _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
+        FollowupField(
+          value: _followup,
+          onChanged: (v) => setState(() => _followup = v),
+          label: needsFollowup
+              ? 'Next follow-up *'
+              : defaultRetry
+                  ? 'Next follow-up (empty = tomorrow 10:00)'
+                  : 'Next follow-up',
+        ),
+        _dropdown('Interest', _temperature, LeadOptions.temperatures, (v) => setState(() => _temperature = v)),
+        _text(_model, 'Model'),
+        _dropdown('Payment', _payment, LeadOptions.paymentTypes, (v) => setState(() => _payment = v)),
+        _text(_duration, 'Duration in minutes (optional)', type: TextInputType.number),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------
+// Update status (and Reopen, for managers).
+// ---------------------------------------------------------------------
+class UpdateStatusSheet extends StatefulWidget {
+  final Lead lead;
+  final LeadRepository repo;
+  final bool reopen;
+  const UpdateStatusSheet({super.key, required this.lead, required this.repo, this.reopen = false});
+
+  @override
+  State<UpdateStatusSheet> createState() => _UpdateStatusSheetState();
+}
+
+class _UpdateStatusSheetState extends State<UpdateStatusSheet> {
+  String? _status;
+  String? _lostReason;
+  String? _temperature;
+  DateTime? _followup;
+  final _remarks = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _status = widget.reopen ? 'Contacted' : null;
+    _temperature = widget.lead.temperature;
+  }
+
+  @override
+  void dispose() {
+    _remarks.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_status == null) return setState(() => _error = 'Choose a status');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repo.updateStatus(
+        leadId: widget.lead.id,
+        status: _status!,
+        remarks: _remarks.text,
+        nextFollowup: _followup,
+        lostReason: _lostReason,
+        temperature: _temperature,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on AppException catch (e) {
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statuses = widget.reopen
+        ? LeadOptions.manualStatuses.where((s) => !LeadOptions.endStatuses.contains(s)).toList()
+        : LeadOptions.manualStatuses;
+    return _SheetFrame(
+      title: widget.reopen ? 'Reopen lead' : 'Update status',
+      error: _error,
+      busy: _busy,
+      onSave: _save,
+      children: [
+        _dropdown('New status *', _status, statuses, (v) => setState(() => _status = v)),
+        if (_status == 'Lost')
+          _dropdown('Lost reason *', _lostReason, LeadOptions.lostReasons, (v) => setState(() => _lostReason = v)),
+        if (_status != null && !LeadOptions.endStatuses.contains(_status))
+          FollowupField(
+            value: _followup,
+            onChanged: (v) => setState(() => _followup = v),
+            label: _status == 'Follow-up' ? 'Follow-up date *' : 'Next follow-up',
+          ),
+        _dropdown('Interest', _temperature, LeadOptions.temperatures, (v) => setState(() => _temperature = v)),
+        _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------
+// Close sale. The only way to reach "Sale Closed".
+// ---------------------------------------------------------------------
+class CloseSaleSheet extends StatefulWidget {
+  final Lead lead;
+  final LeadRepository repo;
+  const CloseSaleSheet({super.key, required this.lead, required this.repo});
+
+  @override
+  State<CloseSaleSheet> createState() => _CloseSaleSheetState();
+}
+
+class _CloseSaleSheetState extends State<CloseSaleSheet> {
+  String? _reason;
+  final _other = TextEditingController();
+  final _remark = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _other.dispose();
+    _remark.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_reason == null) return setState(() => _error = 'Choose a closure reason');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repo.closeSale(
+        leadId: widget.lead.id,
+        reason: _reason!,
+        finalRemark: _remark.text,
+        reasonOther: _reason == 'Other' ? _other.text : null,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on AppException catch (e) {
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _SheetFrame(
+        title: 'Close sale — ${widget.lead.name}',
+        error: _error,
+        busy: _busy,
+        saveLabel: 'Close sale',
+        onSave: _save,
+        children: [
+          _dropdown('Closure reason *', _reason, LeadOptions.closureReasons, (v) => setState(() => _reason = v)),
+          if (_reason == 'Other') _text(_other, 'Describe the reason *'),
+          _text(_remark, 'Final remark * (at least 10 characters)', lines: 3),
+        ],
+      );
+}
+
+// ---------------------------------------------------------------------
+// Simple list picker (assign telecaller / route to branch). Pops the id.
+// ---------------------------------------------------------------------
+class PickerSheet extends StatelessWidget {
+  final String title;
+  final Future<List<NamedItem>> Function() loader;
+  final String emptyText;
+  const PickerSheet({super.key, required this.title, required this.loader, required this.emptyText});
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: FutureBuilder<List<NamedItem>>(
+          future: loader(),
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const SizedBox(height: 200, child: Center(child: CircularProgressIndicator()));
+            }
+            if (snap.hasError) {
+              return SizedBox(height: 200, child: EmptyView(snap.error.toString()));
+            }
+            final items = snap.data!;
+            return Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+              ),
+              if (items.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(emptyText)),
+              Flexible(
+                child: ListView(shrinkWrap: true, children: [
+                  for (final i in items)
+                    ListTile(title: Text(i.name), onTap: () => Navigator.of(context).pop(i.id)),
+                ]),
+              ),
+            ]);
+          },
+        ),
+      );
+}

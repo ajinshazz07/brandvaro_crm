@@ -1,0 +1,23 @@
+name: auto_lead_pro
+description: Auto Lead Pro — lead management for dealerships (Flutter + Supabase).
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  supabase_flutter: ^2.8.0
+  flutter_bloc: ^9.1.0
+  url_launcher: ^6.3.1
+  intl: ^0.20.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
