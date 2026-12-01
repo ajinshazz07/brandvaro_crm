@@ -9,6 +9,7 @@ import '../../models/app_user.dart';
 import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
+import 'call_flow.dart';
 import 'sheets.dart';
 
 class LeadDetailCubit extends Cubit<LoadState<LeadDetail>> {
@@ -48,8 +49,7 @@ class _LeadDetailView extends StatefulWidget {
 /// Call flow (blueprint section 4):
 /// tap Call → server takes the 90 s lock and returns the number → dialer opens
 /// → when the user comes back to the app, the outcome sheet opens by itself.
-class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObserver {
-  bool _waitingForCallReturn = false;
+class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObserver, CallFlow<_LeadDetailView> {
   bool _busy = false;
 
   LeadRepository get _repo => context.read<LeadRepository>();
@@ -58,23 +58,23 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    startCallFlow();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    stopCallFlow();
     super.dispose();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _waitingForCallReturn) {
-      _waitingForCallReturn = false;
-      final s = _cubit.state;
-      if (s is Loaded<LeadDetail>) _openOutcome(s.data.lead);
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState state) => onResumed(state);
+
+  @override
+  LeadRepository get leadRepo => _repo;
+
+  @override
+  Future<void> onLeadSaved() => _cubit.load(silent: true);
 
   /// Runs an action, shows the server's message on failure, reloads on success.
   Future<void> _run(Future<void> Function() action, {String? success}) async {
@@ -83,23 +83,6 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       await action();
       if (success != null && mounted) showSnack(context, success);
       await _cubit.load(silent: true);
-    } on AppException catch (e) {
-      if (mounted) showSnack(context, e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _call(Lead lead) async {
-    setState(() => _busy = true);
-    try {
-      final phone = await _repo.startCall(lead.id);
-      _waitingForCallReturn = true;
-      final ok = await launchUrl(Uri(scheme: 'tel', path: phone));
-      if (!ok) {
-        _waitingForCallReturn = false;
-        if (mounted) _openOutcome(lead); // no dialer (tablet/emulator): log directly
-      }
     } on AppException catch (e) {
       if (mounted) showSnack(context, e.message);
     } finally {
@@ -118,32 +101,11 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
     await launchUrl(Uri.parse('https://wa.me/$digits'), mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _openOutcome(Lead lead) async {
-    final needsClosure = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: false,
-      builder: (_) => CallOutcomeSheet(lead: lead, repo: _repo),
-    );
-    if (!mounted) return;
-    await _cubit.load(silent: true);
-    if (needsClosure == true && mounted) await _openClose(lead);
-  }
-
   Future<void> _openUpdate(Lead lead, {bool reopen = false}) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (_) => UpdateStatusSheet(lead: lead, repo: _repo, reopen: reopen),
-    );
-    if (saved == true) await _cubit.load(silent: true);
-  }
-
-  Future<void> _openClose(Lead lead) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => CloseSaleSheet(lead: lead, repo: _repo),
     );
     if (saved == true) await _cubit.load(silent: true);
   }
@@ -193,7 +155,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
                 ],
               ),
             ),
-            if (_busy) const LinearProgressIndicator(),
+            if (_busy || callBusy) const LinearProgressIndicator(),
           ]),
         ),
       ),
@@ -252,7 +214,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
         ),
       if (can.work && l.phoneVisible && l.phone != null) ...[
         FilledButton.icon(
-          onPressed: _busy ? null : () => _call(l),
+          onPressed: _busy || callBusy ? null : () => callLead(l),
           icon: const Icon(Icons.call),
           label: const Text('Call'),
         ),
@@ -264,7 +226,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       ],
       if (can.work) ...[
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _openOutcome(l),
+          onPressed: _busy ? null : () => openOutcome(l),
           icon: const Icon(Icons.edit_note),
           label: const Text('Log call'),
         ),
@@ -274,7 +236,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
           label: const Text('Update status'),
         ),
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _openClose(l),
+          onPressed: _busy ? null : () => openCloseSale(l),
           icon: const Icon(Icons.verified),
           label: const Text('Close sale'),
         ),

@@ -4,6 +4,8 @@ import '../core/api.dart';
 import '../core/utils/lead_rules.dart';
 import '../models/app_user.dart';
 import '../models/lead.dart';
+import '../models/lead_filter.dart';
+import '../models/work_queue.dart';
 import 'auth_repository.dart';
 import 'lead_metrics.dart';
 
@@ -18,6 +20,8 @@ class LeadRepository {
       'campaign, status, temperature, assigned_to, picked_by, head_telecaller_id, head_tc_assigned_at, '
       'head_tc_assigned_by, call_attempts, first_response_mins, next_followup, last_action_at, converted_at, '
       'final_remark, remarks, lost_reason, duplicate_count, created_at';
+
+  static const _queueLimit = 500;
 
   AppUser get _me => _auth.me;
   String _iso(DateTime d) => d.toUtc().toIso8601String();
@@ -38,9 +42,10 @@ class LeadRepository {
   Future<int> count(String metric, {String? branchId}) => api(() async =>
       await LeadMetrics.apply(db.from('leads').count(CountOption.exact), metric, _me, DateTime.now(), branchId: branchId));
 
-  Future<List<Lead>> list(String metric, {String? branchId, String? search, int offset = 0, int limit = 30}) async {
+  Future<List<Lead>> list(String metric, {String? branchId, String? search, LeadFilter? filter, int offset = 0, int limit = 30}) async {
     final me = _me;
-    var q = LeadMetrics.apply(db.from('leads').select(_columns), metric, me, DateTime.now(), branchId: branchId);
+    var q = LeadMetrics.apply(db.from('leads').select(_columns), metric, me, DateTime.now(),
+        branchId: branchId, filter: filter);
     final s = cleanSearch(search);
     if (s.isNotEmpty) q = q.or('name.ilike.%$s%,phone.ilike.%$s%,model.ilike.%$s%');
     final byFollowup = LeadMetrics.sortByFollowup(metric);
@@ -71,6 +76,81 @@ class LeadRepository {
       [for (final a in activity) TimelineItem.fromJson({...a, 'user_name': names[a['by_user_id']]})],
       permissionsFor(_me, row, headTcActive: results[2] as bool),
     );
+  }
+
+  /// "Today & Missed". Loads at most [_queueLimit] of each kind.
+  Future<WorkQueue> workQueue() async {
+    final me = _me;
+    if (me.topRole == AppRole.superAdmin || (me.topRole == AppRole.bdm && me.bdmClientIds.isEmpty)) {
+      throw const AppException('Choose a dealership first. This list is not available for all dealerships at once.');
+    }
+    final now = DateTime.now();
+    final dayEnd = istDayStart(now).add(const Duration(days: 1));
+    var tq = db.from('lead_follow_ups').select('id, lead_id, due_at, source').eq('status', 'pending').lt('due_at', _iso(dayEnd));
+    if (me.topRole == AppRole.bdm) {
+      tq = tq.inFilter('client_id', me.bdmClientIds);
+    } else {
+      if (me.clientId != null) tq = tq.eq('client_id', me.clientId!);
+      const byBranch = {AppRole.manager, AppRole.headTelecaller, AppRole.viewer};
+      if (byBranch.contains(me.topRole) && me.branchIds.isNotEmpty) tq = tq.inFilter('branch_id', me.branchIds);
+      if (me.isTelecaller) tq = tq.eq('assigned_staff', me.id);
+    }
+    final results = await Future.wait([
+      api(() => tq.order('due_at', ascending: true).limit(_queueLimit + 1)),
+      api(() => LeadMetrics.apply(db.from('leads').select(_columns), 'work_uncontacted', me, now)
+          .order('created_at', ascending: false)
+          .limit(_queueLimit + 1)),
+    ]);
+    final tasks = [for (final r in results[0].take(_queueLimit)) FollowUpTask.fromJson(r)];
+    final newRows = results[1].take(_queueLimit).toList();
+
+    final ids = {for (final t in tasks) t.leadId}.toList();
+    final taskRows = <Map<String, dynamic>>[];
+    for (var i = 0; i < ids.length; i += 100) {
+      final part = ids.sublist(i, i + 100 > ids.length ? ids.length : i + 100);
+      taskRows.addAll(await api(() => LeadMetrics.apply(db.from('leads').select(_columns), 'open', me, now).inFilter('id', part)));
+    }
+
+    // Only field staff buttons depend on the branch's Head Telecaller mode.
+    final headTc = <String, bool>{};
+    if (me.isFieldStaff) {
+      for (final b in {for (final r in [...taskRows, ...newRows]) r['branch_id'] as String}) {
+        headTc[b] = await _headTcActive(b);
+      }
+    }
+    Future<List<(Lead, LeadPermissions)>> build(List<Map<String, dynamic>> rows) async {
+      final leads = await _withNames(rows);
+      return [
+        for (final (i, l) in leads.indexed)
+          (l, permissionsFor(me, rows[i], headTcActive: headTc[rows[i]['branch_id']] ?? false)),
+      ];
+    }
+
+    final withTasks = await build(taskRows);
+    return WorkQueue.build(
+      tasks: tasks,
+      leads: {for (final l in withTasks) l.$1.id: l},
+      uncontacted: await build(newRows),
+      now: now,
+      capped: results.any((r) => r.length > _queueLimit),
+    );
+  }
+
+  /// Telecallers and head telecallers, for the staff filter of manager roles.
+  Future<List<NamedItem>> staffOptions() async {
+    final me = _me;
+    var q = db.from('user_roles').select('user_id').inFilter('role', ['telecaller', 'head_telecaller']);
+    if (me.topRole == AppRole.bdm) {
+      q = q.inFilter('client_id', me.bdmClientIds);
+    } else if (me.clientId != null) {
+      q = q.eq('client_id', me.clientId!);
+    }
+    if (me.topRole == AppRole.manager && me.branchIds.isNotEmpty) q = q.inFilter('branch_id', me.branchIds);
+    final roles = await api(() => q);
+    final ids = {for (final r in roles) r['user_id'] as String}.toList();
+    if (ids.isEmpty) return [];
+    final people = await api(() => db.from('profiles').select('id, name').inFilter('id', ids).order('name', ascending: true));
+    return [for (final p in people) NamedItem(p['id'] as String, (p['name'] as String?) ?? 'Staff')];
   }
 
   Future<List<NamedItem>> myBranches() async {
@@ -269,10 +349,12 @@ class LeadRepository {
 
     // 4. Follow-ups. Terminal leads: the database cancels them by itself.
     if (!terminal) {
-      await _closePendingFollowups(lead.id, completed: contacted);
+      // New one first: if the connection drops, the lead stays in the queue.
+      final old = await _pendingFollowups(lead.id);
       if (next != null) {
         await _insertFollowup(fresh, next, source: 'call_outcome', notes: 'From call outcome: $outcome');
       }
+      await _closeFollowups(old, completed: contacted);
     }
     return false;
   }
@@ -325,8 +407,28 @@ class LeadRepository {
       await _log(row, 'status', 'Status: $old → $status${lostReason == null ? '' : ' · reason: $lostReason'}');
     }
     if (next != null) {
-      await _closePendingFollowups(leadId, completed: false);
+      final pending = await _pendingFollowups(leadId);
       await _insertFollowup(row, next, source: 'manual', notes: text);
+      await _closeFollowups(pending, completed: false);
+    }
+  }
+
+  /// Moves the next follow-up without changing the status.
+  Future<void> reschedule(String leadId, DateTime when, String note) async {
+    final text = note.trim();
+    if (text.length < 3) throw const AppException('Remarks must be at least 3 characters.');
+    final next = _checkedFollowup(when, DateTime.now());
+    final row = await _row(leadId);
+    if (terminalStatuses.contains(row['status'])) throw const AppException('This lead is already closed.');
+    final pending = await _pendingFollowups(leadId);
+    await _updateLead(leadId, {'remarks': text, 'last_action_at': _iso(DateTime.now())});
+    await _insertFollowup(row, next, source: 'manual', notes: text);
+    await _closeFollowups(pending, completed: false);
+    await _log(row, 'remark_added', 'Original Remark:\n$text');
+    // A negative remark makes the database close the lead.
+    final after = await _row(leadId);
+    if (terminalStatuses.contains(after['status'])) {
+      throw AppException('The remark closed this lead as ${after['status']}, so no follow-up was kept.');
     }
   }
 
@@ -513,14 +615,19 @@ class LeadRepository {
     return rows.isNotEmpty;
   }
 
-  Future<void> _closePendingFollowups(String leadId, {required bool completed}) async {
+  /// Newest first.
+  Future<List<String>> _pendingFollowups(String leadId) async {
     final pending = await api(() => db
         .from('lead_follow_ups')
         .select('id')
         .eq('lead_id', leadId)
         .eq('status', 'pending')
         .order('created_at', ascending: false));
-    final ids = [for (final p in pending) p['id'] as String];
+    return [for (final p in pending) p['id'] as String];
+  }
+
+  Future<void> _closeFollowups(List<String> pending, {required bool completed}) async {
+    final ids = [...pending];
     if (ids.isEmpty) return;
     if (completed) {
       final newest = ids.removeAt(0);

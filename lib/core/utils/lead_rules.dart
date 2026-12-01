@@ -14,6 +14,9 @@ DateTime istDayStart(DateTime now) {
   return _istToUtc(i.year, i.month, i.day);
 }
 
+/// Start of a chosen calendar day in India.
+DateTime istDateStart(DateTime day) => _istToUtc(day.year, day.month, day.day);
+
 DateTime istMonthStart(DateTime now) {
   final i = toIst(now);
   return _istToUtc(i.year, i.month, 1);

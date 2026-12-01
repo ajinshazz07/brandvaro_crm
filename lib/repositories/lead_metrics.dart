@@ -2,15 +2,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/utils/lead_rules.dart';
 import '../models/app_user.dart';
+import '../models/lead_filter.dart';
 
 /// Each tile and its list share one filter here, so the numbers always match.
 /// The base scope equals the web's `lead_aggregate_counts`.
 class LeadMetrics {
   static bool sortByFollowup(String metric) =>
-      const {'my_today_followups', 'my_overdue', 'overdue', 'today_missed', 'my_today_missed'}.contains(metric);
+      const {'my_today_followups', 'my_overdue', 'overdue'}.contains(metric);
 
   static PostgrestFilterBuilder<T> apply<T>(PostgrestFilterBuilder<T> query, String metric, AppUser me, DateTime now,
-      {String? branchId}) {
+      {String? branchId, LeadFilter? filter}) {
     String iso(DateTime d) => d.toUtc().toIso8601String();
     final nowIso = iso(now);
     final day = istDayStart(now);
@@ -19,8 +20,12 @@ class LeadMetrics {
 
     var q = _scope(query, me);
     if (branchId != null) q = q.eq('branch_id', branchId);
+    final f = filter ?? const LeadFilter();
+    q = _filtered(q, f);
+    // The general lists show open leads unless a status is chosen.
+    final anyStatus = f.statuses.isNotEmpty && const {'open', 'my_open'}.contains(metric);
     PostgrestFilterBuilder<T> open(PostgrestFilterBuilder<T> x) =>
-        x.not('status', 'in', terminalStatuses.toList());
+        anyStatus ? x : x.not('status', 'in', terminalStatuses.toList());
     PostgrestFilterBuilder<T> mine(PostgrestFilterBuilder<T> x) => x.or(me.isHeadTelecaller
         ? 'head_telecaller_id.eq.${me.id},picked_by.eq.${me.id},assigned_to.eq.${me.id}'
         : 'assigned_to.eq.${me.id},picked_by.eq.${me.id}');
@@ -40,8 +45,6 @@ class LeadMetrics {
         return open(mine(q)).lt('next_followup', nowIso);
       case 'my_open':
         return open(mine(q));
-      case 'my_today_missed':
-        return open(mine(q)).lt('next_followup', dayEnd);
       case 'my_sales_month':
         return q.eq('status', 'Sale Closed').eq('closed_by', me.id).gte('converted_at', month);
       case 'pool':
@@ -67,8 +70,14 @@ class LeadMetrics {
             .not('status', 'in', [...terminalStatuses, 'Booking']);
       case 'open':
         return open(q);
-      case 'today_missed':
-        return open(q).lt('next_followup', dayEnd);
+      case 'work_uncontacted':
+        q = open(q)
+            .isFilter('first_response_mins', null)
+            .or('call_attempts.is.null,call_attempts.eq.0')
+            .or('contact_verified.is.null,contact_verified.eq.false');
+        return me.isTelecaller
+            ? q.or('assigned_to.eq.${me.id},and(assigned_to.is.null,queue_visible.eq.true,status.eq.New)')
+            : q;
       case 'uncontacted':
         return open(q).isFilter('first_response_mins', null);
       case 'hot':
@@ -81,6 +90,17 @@ class LeadMetrics {
         return open(q).eq('needs_branch_assignment', true);
     }
     throw ArgumentError('Unknown metric $metric');
+  }
+
+  static PostgrestFilterBuilder<T> _filtered<T>(PostgrestFilterBuilder<T> query, LeadFilter f) {
+    var q = query;
+    if (f.statuses.isNotEmpty) q = q.inFilter('status', f.statuses.toList());
+    if (f.sources.isNotEmpty) q = q.inFilter('source', f.sources.toList());
+    final s = f.staffId;
+    if (s != null) q = q.or('picked_by.eq.$s,assigned_to.eq.$s,assigned_user_id.eq.$s,head_telecaller_id.eq.$s');
+    if (f.from != null) q = q.gte('created_at', istDateStart(f.from!).toIso8601String());
+    if (f.to != null) q = q.lt('created_at', istDateStart(DateTime.utc(f.to!.year, f.to!.month, f.to!.day + 1)).toIso8601String());
+    return q;
   }
 
   static PostgrestFilterBuilder<T> _unowned<T>(PostgrestFilterBuilder<T> q) => q

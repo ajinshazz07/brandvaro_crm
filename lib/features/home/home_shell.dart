@@ -4,6 +4,7 @@ import '../../models/app_user.dart';
 import '../dashboard/dashboard_page.dart';
 import '../leads/lead_list_page.dart';
 import '../settings/settings_page.dart';
+import '../work_queue/work_queue_page.dart';
 import '../workboard/workboard_page.dart';
 
 /// Bottom navigation. Same four tabs for everyone; what they show
@@ -41,12 +42,7 @@ class _HomeShellState extends State<HomeShell> {
         user: u,
         showAddButton: !u.isViewer,
       ),
-      LeadListPage(
-        key: const ValueKey('today'),
-        metric: field ? 'my_today_missed' : 'today_missed',
-        title: 'Today & Missed',
-        user: u,
-      ),
+      WorkQueuePage(user: u),
       SettingsPage(user: u),
     ];
 

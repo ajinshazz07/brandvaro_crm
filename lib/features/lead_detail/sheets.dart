@@ -250,6 +250,62 @@ class _UpdateStatusSheetState extends State<UpdateStatusSheet> {
 }
 
 // ---------------------------------------------------------------------
+// Reschedule: new follow-up time, same status.
+// ---------------------------------------------------------------------
+class RescheduleSheet extends StatefulWidget {
+  final Lead lead;
+  final LeadRepository repo;
+  const RescheduleSheet({super.key, required this.lead, required this.repo});
+
+  @override
+  State<RescheduleSheet> createState() => _RescheduleSheetState();
+}
+
+class _RescheduleSheetState extends State<RescheduleSheet> {
+  DateTime? _when;
+  final _remarks = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _remarks.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final when = _when;
+    if (when == null) return setState(() => _error = 'Choose the new date and time');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repo.reschedule(widget.lead.id, when, _remarks.text);
+      if (mounted) Navigator.of(context).pop(true);
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _SheetFrame(
+        title: 'Reschedule ${widget.lead.name}',
+        error: _error,
+        busy: _busy,
+        onSave: _save,
+        children: [
+          FollowupField(value: _when, onChanged: (v) => setState(() => _when = v), label: 'New follow-up *'),
+          _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
+        ],
+      );
+}
+
+// ---------------------------------------------------------------------
 // Close sale. The only way to reach "Sale Closed".
 // ---------------------------------------------------------------------
 class CloseSaleSheet extends StatefulWidget {
