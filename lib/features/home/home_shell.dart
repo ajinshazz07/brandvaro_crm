@@ -18,6 +18,9 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
 
+  /// Tabs load when first opened, not all at sign-in.
+  final _opened = {0};
+
   @override
   Widget build(BuildContext context) {
     final u = widget.user;
@@ -42,10 +45,16 @@ class _HomeShellState extends State<HomeShell> {
     ];
 
     return Scaffold(
-      body: IndexedStack(index: _tab, children: pages),
+      body: IndexedStack(index: _tab, children: [
+        for (var i = 0; i < pages.length; i++)
+          TickerMode(enabled: i == _tab, child: _opened.contains(i) ? pages[i] : const SizedBox.shrink()),
+      ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) => setState(() {
+          _tab = i;
+          _opened.add(i);
+        }),
         destinations: [
           NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: field ? 'Workboard' : 'Dashboard'),
           const NavigationDestination(icon: Icon(Icons.people_alt_outlined), label: 'Leads'),

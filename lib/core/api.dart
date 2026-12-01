@@ -44,7 +44,7 @@ String friendlyDbError(String? code, String message) {
   if (known != null) return known;
   if (code == '42501') return "You don't have permission for this action.";
   if (code == '57014') return 'The server is taking too long. Tap Retry.';
-  return message;
+  return message.trim().isEmpty ? 'The server could not complete this. Tap Retry.' : message;
 }
 
 /// Wrap EVERY server call in this: timeout, readable messages, and an expired

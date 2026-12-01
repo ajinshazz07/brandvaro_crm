@@ -62,8 +62,8 @@ class WorkboardPage extends StatelessWidget {
     final metrics = [...tiles.map((t) => t.metric), if (pickMetric != null) pickMetric];
 
     return BlocProvider(
-      create: (_) => WorkboardCubit(context.read<LeadRepository>(), metrics)..refresh(),
-      child: Builder(builder: (context) {
+      create: (_) => WorkboardCubit(() => context.read<LeadRepository>().counts(metrics))..refresh(),
+      child: _PollWhileVisible(child: Builder(builder: (context) {
         final cubit = context.read<WorkboardCubit>();
 
         Future<void> open(String metric, String title) async {
@@ -121,7 +121,7 @@ class WorkboardPage extends StatelessWidget {
             ),
           ),
         );
-      }),
+      })),
     );
   }
 }
@@ -151,4 +151,47 @@ class _TileCard extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Refreshes only while this tab is shown and the app is in the foreground.
+class _PollWhileVisible extends StatefulWidget {
+  final Widget child;
+  const _PollWhileVisible({required this.child});
+
+  @override
+  State<_PollWhileVisible> createState() => _PollWhileVisibleState();
+}
+
+class _PollWhileVisibleState extends State<_PollWhileVisible> with WidgetsBindingObserver {
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _update();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _update();
+  }
+
+  // HomeShell turns tickers off for hidden tabs.
+  void _update() => context.read<WorkboardCubit>().setActive(_foreground && TickerMode.valuesOf(context).enabled);
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
