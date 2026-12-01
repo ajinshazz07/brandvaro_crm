@@ -13,6 +13,7 @@ import 'lead_list_cubit.dart';
 
 class LeadListPage extends StatelessWidget {
   final String metric;
+  final String? branchId;
   final String title;
   final AppUser user;
   final bool showAddButton;
@@ -21,6 +22,7 @@ class LeadListPage extends StatelessWidget {
   const LeadListPage({
     super.key,
     required this.metric,
+    this.branchId,
     required this.title,
     required this.user,
     this.showAddButton = false,
@@ -29,7 +31,7 @@ class LeadListPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-        create: (_) => LeadListCubit(context.read<LeadRepository>(), metric)..load(),
+        create: (_) => LeadListCubit(context.read<LeadRepository>(), metric, branchId: branchId)..load(),
         child: _LeadListView(title: title, user: user, showAddButton: showAddButton),
       );
 }

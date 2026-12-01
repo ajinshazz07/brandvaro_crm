@@ -1,4 +1,7 @@
-# Dashboard Phase 1: implementation plan
+# Dashboard: implementation plan
+
+> **Update, 1 Dec 2026:** the user widened this to the whole Overview page. Phase 2 sections are built too.
+> Not built: remembering the chosen branch, web notification banner, admin links. Still open: comparing numbers with a manager or owner account.
 
 **Goal:** the mobile dashboard looks and counts like the web Branch Dashboard, loads without timeouts, and fits a phone.
 **Design source:** web screenshot of 1 Dec 2026, 15:50, and the web source (`Dashboard.tsx` > `ClientDashboard`).

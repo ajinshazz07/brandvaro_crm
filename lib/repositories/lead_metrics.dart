@@ -9,7 +9,8 @@ class LeadMetrics {
   static bool sortByFollowup(String metric) =>
       const {'my_today_followups', 'my_overdue', 'overdue', 'today_missed', 'my_today_missed'}.contains(metric);
 
-  static PostgrestFilterBuilder<T> apply<T>(PostgrestFilterBuilder<T> query, String metric, AppUser me, DateTime now) {
+  static PostgrestFilterBuilder<T> apply<T>(PostgrestFilterBuilder<T> query, String metric, AppUser me, DateTime now,
+      {String? branchId}) {
     String iso(DateTime d) => d.toUtc().toIso8601String();
     final nowIso = iso(now);
     final day = istDayStart(now);
@@ -17,6 +18,7 @@ class LeadMetrics {
     final month = iso(istMonthStart(now));
 
     var q = _scope(query, me);
+    if (branchId != null) q = q.eq('branch_id', branchId);
     PostgrestFilterBuilder<T> open(PostgrestFilterBuilder<T> x) =>
         x.not('status', 'in', terminalStatuses.toList());
     PostgrestFilterBuilder<T> mine(PostgrestFilterBuilder<T> x) => x.or(me.isHeadTelecaller
@@ -54,6 +56,15 @@ class LeadMetrics {
         return me.isHeadTelecaller ? q.eq('closed_head_telecaller_id', me.id) : q;
       case 'bookings_month':
         return q.eq('status', 'Booking').gte('booking_at', month);
+      case 'bookings':
+        return q.eq('status', 'Booking').not('booking_at', 'is', null);
+      case 'stale_picks':
+        return q
+            .not('picked_by', 'is', null)
+            .lt('picked_at', iso(now.subtract(const Duration(minutes: 30))))
+            .isFilter('next_followup', null)
+            .or('call_attempts.is.null,call_attempts.eq.0')
+            .not('status', 'in', [...terminalStatuses, 'Booking']);
       case 'open':
         return open(q);
       case 'today_missed':

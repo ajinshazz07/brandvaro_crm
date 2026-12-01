@@ -34,15 +34,16 @@ class LeadListCubit extends Cubit<LeadListState> {
   static const _pageSize = 30;
   final LeadRepository _repo;
   final String metric;
+  final String? branchId;
   String _search = '';
 
-  LeadListCubit(this._repo, this.metric) : super(const LeadListState());
+  LeadListCubit(this._repo, this.metric, {this.branchId}) : super(const LeadListState());
 
   Future<void> load({String? search, bool silent = false}) async {
     if (search != null) _search = search;
     if (!silent) emit(const LeadListState(loading: true));
     try {
-      final items = await _repo.list(metric, search: _search, limit: _pageSize);
+      final items = await _repo.list(metric, branchId: branchId, search: _search, limit: _pageSize);
       emit(LeadListState(items: items, loading: false, hasMore: items.length == _pageSize));
     } on AppException catch (e) {
       emit(LeadListState(loading: false, error: e.message, hasMore: false));
@@ -53,7 +54,7 @@ class LeadListCubit extends Cubit<LeadListState> {
     if (state.loading || state.loadingMore || !state.hasMore) return;
     emit(state.copyWith(loadingMore: true));
     try {
-      final more = await _repo.list(metric, search: _search, offset: state.items.length, limit: _pageSize);
+      final more = await _repo.list(metric, branchId: branchId, search: _search, offset: state.items.length, limit: _pageSize);
       emit(state.copyWith(items: [...state.items, ...more], loadingMore: false, hasMore: more.length == _pageSize));
     } on AppException {
       emit(state.copyWith(loadingMore: false, hasMore: false));

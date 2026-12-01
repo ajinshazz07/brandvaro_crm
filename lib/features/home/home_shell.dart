@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/app_user.dart';
+import '../dashboard/dashboard_page.dart';
 import '../leads/lead_list_page.dart';
 import '../settings/settings_page.dart';
 import '../workboard/workboard_page.dart';
@@ -21,13 +22,18 @@ class _HomeShellState extends State<HomeShell> {
   /// Tabs load when first opened, not all at sign-in.
   final _opened = {0};
 
+  void _open(int i) => setState(() {
+        _tab = i;
+        _opened.add(i);
+      });
+
   @override
   Widget build(BuildContext context) {
     final u = widget.user;
     final field = u.isFieldStaff;
 
     final pages = [
-      WorkboardPage(user: u),
+      if (field) WorkboardPage(user: u) else DashboardPage(user: u, onOpenSettings: () => _open(3)),
       LeadListPage(
         key: const ValueKey('leads'),
         metric: field ? 'my_open' : 'open',
@@ -51,10 +57,7 @@ class _HomeShellState extends State<HomeShell> {
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() {
-          _tab = i;
-          _opened.add(i);
-        }),
+        onDestinationSelected: _open,
         destinations: [
           NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: field ? 'Workboard' : 'Dashboard'),
           const NavigationDestination(icon: Icon(Icons.people_alt_outlined), label: 'Leads'),

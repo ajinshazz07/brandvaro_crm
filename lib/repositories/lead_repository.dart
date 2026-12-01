@@ -35,9 +35,12 @@ class LeadRepository {
     return {for (var i = 0; i < unique.length; i++) unique[i]: values[i]};
   }
 
-  Future<List<Lead>> list(String metric, {String? search, int offset = 0, int limit = 30}) async {
+  Future<int> count(String metric, {String? branchId}) => api(() async =>
+      await LeadMetrics.apply(db.from('leads').count(CountOption.exact), metric, _me, DateTime.now(), branchId: branchId));
+
+  Future<List<Lead>> list(String metric, {String? branchId, String? search, int offset = 0, int limit = 30}) async {
     final me = _me;
-    var q = LeadMetrics.apply(db.from('leads').select(_columns), metric, me, DateTime.now());
+    var q = LeadMetrics.apply(db.from('leads').select(_columns), metric, me, DateTime.now(), branchId: branchId);
     final s = cleanSearch(search);
     if (s.isNotEmpty) q = q.or('name.ilike.%$s%,phone.ilike.%$s%,model.ilike.%$s%');
     final byFollowup = LeadMetrics.sortByFollowup(metric);

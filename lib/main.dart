@@ -4,11 +4,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config/supabase_config.dart';
+import 'core/theme/app_theme.dart';
 import 'core/utils/api_log_client.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/session_cubit.dart';
 import 'features/home/home_shell.dart';
 import 'repositories/auth_repository.dart';
+import 'repositories/dashboard_repository.dart';
 import 'repositories/lead_repository.dart';
 
 Future<void> main() async {
@@ -26,6 +28,7 @@ Future<void> main() async {
       providers: [
         RepositoryProvider.value(value: auth),
         RepositoryProvider(create: (_) => LeadRepository(auth)),
+        RepositoryProvider(create: (_) => DashboardRepository()),
       ],
       child: BlocProvider(
         create: (_) => SessionCubit(auth)..start(),
@@ -76,7 +79,8 @@ class App extends StatelessWidget {
     return MaterialApp(
       title: 'Auto Lead Pro',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1E40AF), useMaterial3: true),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       home: BlocBuilder<SessionCubit, SessionState>(
         builder: (context, state) => switch (state) {
           SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
