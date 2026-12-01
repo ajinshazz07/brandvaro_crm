@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/api.dart';
 import '../core/utils/lead_rules.dart';
 import '../models/app_user.dart';
+import '../models/calendar.dart';
 import '../models/lead.dart';
 import '../models/lead_filter.dart';
 import '../models/work_queue.dart';
@@ -22,6 +23,7 @@ class LeadRepository {
       'final_remark, remarks, lost_reason, duplicate_count, created_at';
 
   static const _queueLimit = 500;
+  static const _calendarLimit = 900; // the server returns at most 1000 rows
 
   AppUser get _me => _auth.me;
   String _iso(DateTime d) => d.toUtc().toIso8601String();
@@ -78,62 +80,82 @@ class LeadRepository {
     );
   }
 
-  /// "Today & Missed". Loads at most [_queueLimit] of each kind.
-  Future<WorkQueue> workQueue() async {
+  /// Open follow-ups this user may see. Always limited to a client, branch or
+  /// person: an unlimited query times out on the server.
+  PostgrestFilterBuilder<PostgrestList> _openTasks() {
     final me = _me;
     if (me.topRole == AppRole.superAdmin || (me.topRole == AppRole.bdm && me.bdmClientIds.isEmpty)) {
       throw const AppException('Choose a dealership first. This list is not available for all dealerships at once.');
     }
+    var q = db.from('lead_follow_ups').select('id, lead_id, due_at, source').eq('status', 'pending');
+    if (me.topRole == AppRole.bdm) return q.inFilter('client_id', me.bdmClientIds);
+    if (me.clientId != null) q = q.eq('client_id', me.clientId!);
+    const byBranch = {AppRole.manager, AppRole.headTelecaller, AppRole.viewer};
+    if (byBranch.contains(me.topRole) && me.branchIds.isNotEmpty) q = q.inFilter('branch_id', me.branchIds);
+    return me.isTelecaller ? q.eq('assigned_staff', me.id) : q;
+  }
+
+  /// Open leads of the given follow-ups, with names and allowed actions.
+  Future<Map<String, (Lead, LeadPermissions)>> _leadsOf(List<FollowUpTask> tasks, DateTime now) async {
+    final ids = {for (final t in tasks) t.leadId}.toList();
+    final rows = <Map<String, dynamic>>[];
+    for (var i = 0; i < ids.length; i += 100) {
+      final part = ids.sublist(i, i + 100 > ids.length ? ids.length : i + 100);
+      rows.addAll(await api(() => LeadMetrics.apply(db.from('leads').select(_columns), 'open', _me, now).inFilter('id', part)));
+    }
+    return {for (final l in await _withActions(rows)) l.$1.id: l};
+  }
+
+  Future<List<(Lead, LeadPermissions)>> _withActions(List<Map<String, dynamic>> rows) async {
+    final me = _me;
+    // Only field staff buttons depend on the branch's Head Telecaller mode.
+    final headTc = <String, bool>{};
+    if (me.isFieldStaff) {
+      for (final b in {for (final r in rows) r['branch_id'] as String}) {
+        headTc[b] = await _headTcActive(b);
+      }
+    }
+    final leads = await _withNames(rows);
+    return [
+      for (final (i, l) in leads.indexed) (l, permissionsFor(me, rows[i], headTcActive: headTc[rows[i]['branch_id']] ?? false)),
+    ];
+  }
+
+  /// "Today & Missed". Loads at most [_queueLimit] of each kind.
+  Future<WorkQueue> workQueue() async {
+    final tq = _openTasks();
     final now = DateTime.now();
     final dayEnd = istDayStart(now).add(const Duration(days: 1));
-    var tq = db.from('lead_follow_ups').select('id, lead_id, due_at, source').eq('status', 'pending').lt('due_at', _iso(dayEnd));
-    if (me.topRole == AppRole.bdm) {
-      tq = tq.inFilter('client_id', me.bdmClientIds);
-    } else {
-      if (me.clientId != null) tq = tq.eq('client_id', me.clientId!);
-      const byBranch = {AppRole.manager, AppRole.headTelecaller, AppRole.viewer};
-      if (byBranch.contains(me.topRole) && me.branchIds.isNotEmpty) tq = tq.inFilter('branch_id', me.branchIds);
-      if (me.isTelecaller) tq = tq.eq('assigned_staff', me.id);
-    }
     final results = await Future.wait([
-      api(() => tq.order('due_at', ascending: true).limit(_queueLimit + 1)),
-      api(() => LeadMetrics.apply(db.from('leads').select(_columns), 'work_uncontacted', me, now)
+      api(() => tq.lt('due_at', _iso(dayEnd)).order('due_at', ascending: true).limit(_queueLimit + 1)),
+      api(() => LeadMetrics.apply(db.from('leads').select(_columns), 'work_uncontacted', _me, now)
           .order('created_at', ascending: false)
           .limit(_queueLimit + 1)),
     ]);
     final tasks = [for (final r in results[0].take(_queueLimit)) FollowUpTask.fromJson(r)];
-    final newRows = results[1].take(_queueLimit).toList();
-
-    final ids = {for (final t in tasks) t.leadId}.toList();
-    final taskRows = <Map<String, dynamic>>[];
-    for (var i = 0; i < ids.length; i += 100) {
-      final part = ids.sublist(i, i + 100 > ids.length ? ids.length : i + 100);
-      taskRows.addAll(await api(() => LeadMetrics.apply(db.from('leads').select(_columns), 'open', me, now).inFilter('id', part)));
-    }
-
-    // Only field staff buttons depend on the branch's Head Telecaller mode.
-    final headTc = <String, bool>{};
-    if (me.isFieldStaff) {
-      for (final b in {for (final r in [...taskRows, ...newRows]) r['branch_id'] as String}) {
-        headTc[b] = await _headTcActive(b);
-      }
-    }
-    Future<List<(Lead, LeadPermissions)>> build(List<Map<String, dynamic>> rows) async {
-      final leads = await _withNames(rows);
-      return [
-        for (final (i, l) in leads.indexed)
-          (l, permissionsFor(me, rows[i], headTcActive: headTc[rows[i]['branch_id']] ?? false)),
-      ];
-    }
-
-    final withTasks = await build(taskRows);
     return WorkQueue.build(
       tasks: tasks,
-      leads: {for (final l in withTasks) l.$1.id: l},
-      uncontacted: await build(newRows),
+      leads: await _leadsOf(tasks, now),
+      uncontacted: await _withActions(results[1].take(_queueLimit).toList()),
       now: now,
       capped: results.any((r) => r.length > _queueLimit),
     );
+  }
+
+  /// Open follow-ups of the six weeks around [day]'s month.
+  Future<CalendarData> calendar(DateTime day) async {
+    final tq = _openTasks();
+    final grid = monthGrid(day);
+    final now = DateTime.now();
+    final end = DateTime.utc(grid.last.year, grid.last.month, grid.last.day + 1);
+    final rows = await api(() => tq
+        .gte('due_at', _iso(istDateStart(grid.first)))
+        .lt('due_at', _iso(istDateStart(end)))
+        .order('due_at', ascending: true)
+        .limit(_calendarLimit + 1));
+    final tasks = [for (final r in rows.take(_calendarLimit)) FollowUpTask.fromJson(r)];
+    return CalendarData.build(
+        from: grid.first, tasks: tasks, leads: await _leadsOf(tasks, now), now: now, capped: rows.length > _calendarLimit);
   }
 
   /// Telecallers and head telecallers, for the staff filter of manager roles.

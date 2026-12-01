@@ -10,7 +10,7 @@ import '../../repositories/lead_repository.dart';
 import '../dashboard/widgets/kit.dart';
 import '../lead_detail/call_flow.dart';
 import '../lead_detail/lead_detail_page.dart';
-import '../leads/lead_list_page.dart' show StatusChip;
+import 'work_card.dart';
 import 'work_queue_cubit.dart';
 
 class WorkQueuePage extends StatelessWidget {
@@ -126,8 +126,8 @@ class WorkQueueView extends StatelessWidget {
                     ? const Center(child: CircularProgressIndicator())
                     : SingleChildScrollView(child: ErrorView(message: state.error!, onRetry: onReload)))
                 : TabBarView(children: [
-                    _list(context, q.today, 'Nothing due today. Great work.'),
-                    _list(context, q.missed, 'No missed work. Keep it up.'),
+                    _list(context, q.today, 'Nothing due today. Great work.', late: false),
+                    _list(context, q.missed, 'No missed work. Keep it up.', late: true),
                   ]),
           ),
         ]),
@@ -135,7 +135,7 @@ class WorkQueueView extends StatelessWidget {
     );
   }
 
-  Widget _list(BuildContext context, List<WorkItem> items, String empty) => RefreshIndicator(
+  Widget _list(BuildContext context, List<WorkItem> items, String empty, {required bool late}) => RefreshIndicator(
         onRefresh: onReload,
         child: ListView.builder(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -146,44 +146,10 @@ class WorkQueueView extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 720),
               child: items.isEmpty
                   ? Padding(padding: const EdgeInsets.only(top: 80), child: EmptyNote(empty))
-                  : Padding(padding: const EdgeInsets.only(bottom: 12), child: _card(context, items[i])),
+                  : Padding(padding: const EdgeInsets.only(bottom: 12), child: WorkCard(
+                          item: items[i], late: late, busy: busy, onOpen: onOpen, onCall: onCall, onComplete: onComplete, onReschedule: onReschedule)),
             ),
           ),
         ),
       );
-
-  Widget _card(BuildContext context, WorkItem w) {
-    final k = context.colors;
-    final l = w.lead;
-    final late = w.when.isBefore(DateTime.now()) && state.data!.missed.contains(w);
-    final info = [if (l.model != null) l.model!, if (l.branchName != null) l.branchName!, if (l.assigneeName != null) l.assigneeName!].join(' · ');
-    final style = OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10));
-    return Panel(
-      tone: late ? k.warning : null,
-      edgeOnly: true,
-      onTap: () => onOpen(l),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, runSpacing: 4, children: [
-          Text(l.name, style: Ds.cardTitle(context)),
-          StatusChip(status: l.status, temperature: l.temperature),
-        ]),
-        const SizedBox(height: 4),
-        Text('${w.reason} · ${fmtDateTime(w.when)}', style: Ds.caption(context, late ? k.warningText : k.goldText)),
-        if (info.isNotEmpty) Text(info, style: Ds.caption(context)),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          if (w.can.work && l.phoneVisible && (l.phone ?? '').isNotEmpty)
-            FilledButton.icon(onPressed: busy ? null : () => onCall(l), icon: const Icon(Icons.call, size: 18), label: const Text('Call')),
-          // A remark or a new date does not count as first contact.
-          if (w.can.work && !w.needsFirstContact)
-            OutlinedButton.icon(
-                style: style, onPressed: busy ? null : () => onReschedule(l), icon: const Icon(Icons.event, size: 18), label: const Text('Reschedule')),
-          if (w.can.work)
-            OutlinedButton.icon(
-                style: style, onPressed: busy ? null : () => onComplete(l), icon: const Icon(Icons.check, size: 18), label: const Text('Complete')),
-          if (!w.can.work) OutlinedButton(style: style, onPressed: () => onOpen(l), child: Text(w.can.pick ? 'Open to pick' : 'Open')),
-        ]),
-      ]),
-    );
-  }
 }

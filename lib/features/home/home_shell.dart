@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../models/app_user.dart';
+import '../calendar/calendar_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../leads/lead_list_page.dart';
 import '../settings/settings_page.dart';
 import '../work_queue/work_queue_page.dart';
 import '../workboard/workboard_page.dart';
 
-/// Bottom navigation. Same four tabs for everyone; what they show
+/// Bottom navigation. Same five tabs for everyone; what they show
 /// depends on the role (own leads for field staff, branch for managers).
 class HomeShell extends StatefulWidget {
   final AppUser user;
@@ -34,7 +35,7 @@ class _HomeShellState extends State<HomeShell> {
     final field = u.isFieldStaff;
 
     final pages = [
-      if (field) WorkboardPage(user: u) else DashboardPage(user: u, onOpenSettings: () => _open(3)),
+      if (field) WorkboardPage(user: u) else DashboardPage(user: u, onOpenSettings: () => _open(4)),
       LeadListPage(
         key: const ValueKey('leads'),
         metric: field ? 'my_open' : 'open',
@@ -43,6 +44,7 @@ class _HomeShellState extends State<HomeShell> {
         showAddButton: !u.isViewer,
       ),
       WorkQueuePage(user: u),
+      CalendarPage(user: u),
       SettingsPage(user: u),
     ];
 
@@ -55,9 +57,10 @@ class _HomeShellState extends State<HomeShell> {
         selectedIndex: _tab,
         onDestinationSelected: _open,
         destinations: [
-          NavigationDestination(icon: const Icon(Icons.dashboard_outlined), label: field ? 'Workboard' : 'Dashboard'),
+          const NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
           const NavigationDestination(icon: Icon(Icons.people_alt_outlined), label: 'Leads'),
           const NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Today'),
+          const NavigationDestination(icon: Icon(Icons.calendar_month_outlined), label: 'Calendar'),
           const NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
         ],
       ),
