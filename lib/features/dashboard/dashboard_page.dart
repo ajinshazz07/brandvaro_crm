@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/lead_rules.dart';
 import '../../models/app_user.dart';
@@ -40,6 +41,8 @@ class DashboardPage extends StatelessWidget {
       );
 }
 
+final _distributing = <String>{};
+
 class _Connected extends StatelessWidget {
   final DashboardPage page;
   const _Connected({required this.page});
@@ -66,6 +69,33 @@ class _Connected extends StatelessWidget {
     if (names.isNotEmpty) page.onScopeLabel?.call(names.join(' · '));
   }
 
+  Future<void> _distribute(BuildContext context, String branchId, String name) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Auto-distribute queue?'),
+        content: Text('The oldest waiting leads of $name (up to 50) will be given to its active telecallers, '
+            'one each in turn. They will own them right away. This cannot be undone in one step.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Distribute')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted || !_distributing.add(branchId)) return; // no double runs
+    final messenger = ScaffoldMessenger.of(context);
+    final cubit = context.read<DashboardCubit>();
+    try {
+      final r = await context.read<LeadRepository>().autoDistribute(branchId);
+      messenger.showSnackBar(SnackBar(content: Text(r.message)));
+    } on AppException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      _distributing.remove(branchId);
+    }
+    cubit.refresh(full: false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<DashboardCubit>();
@@ -82,6 +112,7 @@ class _Connected extends StatelessWidget {
           page.onBranch?.call(id);
         },
         onClient: page.onClient,
+        onDistribute: (branchId, name) => _distribute(context, branchId, name),
         onOpenSettings: page.onOpenSettings,
         onAddLead: () async {
           final id = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const AddLeadPage()));
@@ -109,11 +140,13 @@ class DashboardView extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final void Function(String? id) onBranch;
   final void Function(String? id)? onClient;
+  /// Owners, branch managers, super admins: share a branch's queue.
+  final Future<void> Function(String branchId, String branchName)? onDistribute;
   final VoidCallback onOpenSettings, onAddLead;
   final void Function(String metric, String title) onOpenList;
 
   const DashboardView({
-    super.key, required this.user, required this.state, required this.onRefresh, required this.onBranch, this.onClient,
+    super.key, required this.user, required this.state, required this.onRefresh, required this.onBranch, this.onClient, this.onDistribute,
     required this.onOpenSettings, required this.onAddLead, required this.onOpenList,
   });
 
@@ -222,6 +255,7 @@ class DashboardView extends StatelessWidget {
           ]),
         ]),
       ),
+      if (onDistribute != null && user.isLeadManager) ...[gap, _teamTools(context, branches)],
       gap,
       MonthSales(c, loading: loading, month: month, onTap: () => onOpenList('sales_month', 'Sales this month')),
       gap,
@@ -252,6 +286,41 @@ class DashboardView extends StatelessWidget {
       gap,
       TeamSection(s.board, wide: wide, onRetry: onRefresh),
     ];
+  }
+
+  Widget _teamTools(BuildContext context, List<BranchInfo> branches) {
+    final k = context.colors;
+    final one = state.branchId ?? (branches.length == 1 ? branches.first.id : null);
+    final name = branches.where((b) => b.id == one).map((b) => b.name).firstOrNull;
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.groups_2_outlined, size: 20, color: k.goldText),
+          const SizedBox(width: 8),
+          Expanded(child: Semantics(header: true, child: Text('Team tools', style: Ds.cardTitle(context)))),
+        ]),
+        const SizedBox(height: 8),
+        Text(
+          one == null
+              ? 'Choose one branch above to share its waiting leads between its telecallers.'
+              : 'Share the oldest waiting leads of $name (up to 50) between its active telecallers, in turn.',
+          style: Ds.caption(context),
+        ),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(
+            onPressed: one == null ? null : () => onDistribute!(one, name ?? 'this branch'),
+            icon: const Icon(Icons.shuffle, size: 20),
+            label: const Text('Auto-distribute queue'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => onOpenList('queue', 'Waiting in queue'),
+            icon: const Icon(Icons.inbox_outlined, size: 20),
+            label: const Text('See waiting leads'),
+          ),
+        ]),
+      ]),
+    );
   }
 
   Widget _bar(BuildContext context) {

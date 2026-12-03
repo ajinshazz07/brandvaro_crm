@@ -45,6 +45,8 @@ const _serverMessages = {
   'invalid_reason': 'Choose a reason.',
   'role_not_eligible': 'Online status is not available for your role.',
   'no_active_telecallers': 'No active telecallers available in this branch.',
+  'branch_required': 'Choose a branch first.',
+  'branch_not_found': 'That branch was not found.',
 };
 
 const _expiredCodes = {'PGRST301', 'PGRST302', 'PGRST303'};

@@ -110,16 +110,15 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
     if (saved == true) await _cubit.load(silent: true);
   }
 
-  Future<void> _openAssign(Lead lead) async {
-    final userId = await showModalBottomSheet<String>(
+  Future<void> _openAssign(Lead lead, LeadPermissions can) async {
+    final done = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => PickerSheet(
-        title: 'Assign to',
-        loader: () => _repo.branchTelecallers(lead),
-        emptyText: 'No active telecallers in this branch',
-      ),
+      isScrollControlled: true,
+      builder: (_) => AssignSheet(lead: lead, repo: _repo, allowQueue: can.release, reasonNeeded: can.reasonNeeded),
     );
-    if (userId != null) await _run(() => _repo.assign(lead.id, userId), success: 'Lead assigned');
+    if (done == null || !mounted) return;
+    showSnack(context, done);
+    await _cubit.load(silent: true);
   }
 
   Future<void> _openRoute(Lead lead) async {
@@ -243,9 +242,9 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       ],
       if (can.assign)
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _openAssign(l),
+          onPressed: _busy ? null : () => _openAssign(l, can),
           icon: const Icon(Icons.person_add),
-          label: const Text('Assign'),
+          label: Text(l.assignedTo == null ? 'Assign' : 'Reassign'),
         ),
       if (can.route)
         OutlinedButton.icon(

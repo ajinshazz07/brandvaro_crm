@@ -5,6 +5,7 @@ import '../core/utils/lead_rules.dart';
 import '../models/app_user.dart';
 import '../models/calendar.dart';
 import '../models/lead.dart';
+import '../models/settings.dart';
 import '../models/lead_filter.dart';
 import '../models/work_queue.dart';
 import 'auth_repository.dart';
@@ -221,16 +222,54 @@ class LeadRepository {
     await api(() async => await db.rpc(viaHeadTc ? 'head_tc_pick_lead' : 'pick_lead', params: {'_lead_id': leadId}));
   }
 
-  Future<void> assign(String leadId, String userId) async {
+  /// Gives the lead to a telecaller, or back to the common queue (null).
+  /// Managers must give a reason, as on the web; the Head Telecaller path has none.
+  Future<void> assign(String leadId, String? userId, {String? reason}) async {
     final row = await _row(leadId);
-    if (_me.isHeadTelecaller && await _headTcActive(row['branch_id'] as String)) {
+    if (userId != null && _me.isHeadTelecaller && await _headTcActive(row['branch_id'] as String)) {
       final again = row['assigned_to'] != null || row['head_tc_assigned_at'] != null;
       await api(() async => await db.rpc(again ? 'head_tc_reassign_lead' : 'head_tc_assign_lead',
           params: {'_lead_id': leadId, '_telecaller_id': userId}));
       return;
     }
-    await api(() async => await db.rpc('reassign_lead',
-        params: {'_lead_id': leadId, '_new_assignee': userId, '_reason': 'Assigned from mobile app'}));
+    final why = reason?.trim() ?? '';
+    if (why.isEmpty) throw const AppException('Choose a reason first.');
+    if (why.length > 340) throw const AppException('The note is too long.');
+    if (userId != null && userId == row['assigned_to']) throw const AppException('Pick a different telecaller.');
+    await api(() async => await db.rpc('reassign_lead', params: {'_lead_id': leadId, '_new_assignee': userId, '_reason': why}));
+  }
+
+  /// Telecallers this lead can go to, Offline people last (as on the web).
+  Future<List<StaffChoice>> assignChoices(Lead lead) async {
+    final people = await branchTelecallers(lead);
+    final ids = [for (final p in people) if (p.id != lead.assignedTo) p.id];
+    if (ids.isEmpty) return [];
+    final now = DateTime.now();
+    final offline = <String>{};
+    try {
+      final rows = await api(() => db.from('profiles').select('id, availability_status, availability_until').inFilter('id', ids));
+      for (final r in rows) {
+        if (!Availability.fromJson(r).isOnline(now)) offline.add(r['id'] as String);
+      }
+    } on AppException {
+      // Status unknown: still list everyone.
+    }
+    final list = [
+      for (final p in people)
+        if (p.id != lead.assignedTo) StaffChoice(p.id, p.name, offline: offline.contains(p.id)),
+    ]..sort((a, b) => a.offline != b.offline ? (a.offline ? 1 : -1) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  /// Shares a branch's waiting leads between its active telecallers (oldest
+  /// first, up to [limit]). Not for Head Telecaller branches: there the Head
+  /// Telecaller qualifies every lead first.
+  Future<DistributeResult> autoDistribute(String branchId, {int limit = 50}) async {
+    if (await _headTcActive(branchId)) {
+      throw const AppException('This branch has a Head Telecaller, who assigns its leads. Auto-distribute is off here.');
+    }
+    final res = await api(() async => await db.rpc('manager_auto_distribute_queue', params: {'_branch_id': branchId, '_limit': limit}));
+    return DistributeResult.fromJson(res is Map<String, dynamic> ? res : const {});
   }
 
   /// Off until the owner confirms the rule: see [branchMoveEnabled].
@@ -750,6 +789,9 @@ LeadPermissions permissionsFor(AppUser me, Map<String, dynamic> row, {required b
     work: open && work,
     assign: open && (me.isLeadManager || headTcMine) && row['branch_id'] != null,
     route: branchMoveEnabled && open && const {AppRole.superAdmin, AppRole.owner}.contains(me.topRole),
+    // reassign_lead also allows this for these roles; a telecaller may not.
+    release: open && me.isLeadManager && row['assigned_to'] != null && row['branch_id'] != null,
+    reasonNeeded: !headTcMode,
     reopen: !open && status != 'Sale Closed' && me.isLeadManager,
   );
 }

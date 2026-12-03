@@ -406,3 +406,135 @@ class PickerSheet extends StatelessWidget {
         ),
       );
 }
+
+// ---------------------------------------------------------------------
+// Assign / reassign, or send back to the common queue. Pops a success
+// message when saved. The server checks who may do this.
+// ---------------------------------------------------------------------
+class AssignSheet extends StatefulWidget {
+  final Lead lead;
+  final LeadRepository repo;
+  final bool allowQueue, reasonNeeded;
+  const AssignSheet({super.key, required this.lead, required this.repo, this.allowQueue = false, this.reasonNeeded = true});
+
+  @override
+  State<AssignSheet> createState() => _AssignSheetState();
+}
+
+class _AssignSheetState extends State<AssignSheet> {
+  static const queue = '__queue__';
+  late Future<List<StaffChoice>> _choices = widget.repo.assignChoices(widget.lead);
+  String? _target, _reason, _error;
+  final _note = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(List<StaffChoice> staff) async {
+    if (_target == null) return setState(() => _error = 'Choose who gets this lead.');
+    if (widget.reasonNeeded && _reason == null) return setState(() => _error = 'Choose a reason.');
+    final person = staff.where((s) => s.id == _target).firstOrNull;
+    if (person != null && person.offline) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('This person is Offline'),
+          content: Text('${person.name} is Offline right now. Assign anyway?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Assign anyway')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final toQueue = _target == queue;
+      await widget.repo.assign(widget.lead.id, toQueue ? null : _target,
+          reason: widget.reasonNeeded ? reassignReason(_reason!, _note.text) : null);
+      if (mounted) Navigator.of(context).pop(toQueue ? 'Lead sent to the common queue' : 'Lead assigned to ${person?.name ?? 'the telecaller'}');
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<StaffChoice>>(
+        future: _choices,
+        builder: (context, snap) {
+          final staff = snap.data ?? const <StaffChoice>[];
+          final again = widget.lead.assignedTo != null;
+          Widget option(String id, String title, {String? subtitle, bool dim = false}) => RadioListTile<String>(
+                value: id,
+                enabled: !_busy,
+                contentPadding: EdgeInsets.zero,
+                title: Text(title, style: dim ? TextStyle(color: Theme.of(context).hintColor) : null),
+                subtitle: subtitle == null ? null : Text(subtitle),
+              );
+          final List<Widget> who;
+          if (snap.connectionState != ConnectionState.done) {
+            who = [const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))];
+          } else if (snap.hasError) {
+            who = [
+              Text(snap.error is AppException ? (snap.error as AppException).message : 'Could not load the staff list.'),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                    onPressed: () => setState(() => _choices = widget.repo.assignChoices(widget.lead)), child: const Text('Retry')),
+              ),
+            ];
+          } else {
+            who = [
+              if (staff.isEmpty) const Text('No other active telecallers in this branch.'),
+              for (final s in staff) option(s.id, s.name, subtitle: s.offline ? 'Offline' : 'Telecaller', dim: s.offline),
+              if (widget.allowQueue && again)
+                option(queue, 'Common queue', subtitle: 'Nobody owns it; any telecaller can pick it'),
+            ];
+          }
+          return _SheetFrame(
+            title: again ? 'Reassign lead' : 'Assign lead',
+            error: _error,
+            busy: _busy || snap.connectionState != ConnectionState.done,
+            saveLabel: _target == queue ? 'Send to queue' : (again ? 'Reassign' : 'Assign'),
+            onSave: () => _save(staff),
+            children: [
+              if (again && widget.lead.assigneeName != null) Text('Now with ${widget.lead.assigneeName}'),
+              Semantics(header: true, child: Text('Give to', style: Theme.of(context).textTheme.titleSmall)),
+              RadioGroup<String>(
+                groupValue: _target,
+                onChanged: (v) => setState(() => _target = v),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: who),
+              ),
+              if (widget.reasonNeeded) ...[
+                Semantics(header: true, child: Text('Reason', style: Theme.of(context).textTheme.titleSmall)),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final r in reassignReasons)
+                    ChoiceChip(label: Text(r), selected: _reason == r, onSelected: _busy ? null : (_) => setState(() => _reason = r)),
+                ]),
+                TextField(
+                  controller: _note,
+                  maxLength: 300,
+                  maxLines: 2,
+                  enabled: !_busy,
+                  decoration: const InputDecoration(
+                      labelText: 'Note (optional)', hintText: 'Any extra context for the new owner', border: OutlineInputBorder()),
+                ),
+              ],
+            ],
+          );
+        },
+      );
+}

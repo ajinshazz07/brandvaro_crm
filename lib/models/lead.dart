@@ -110,13 +110,63 @@ class TimelineItem {
 /// Which buttons to show. Row level security still decides every action.
 class LeadPermissions {
   final bool work, pick, assign, route, reopen;
+
+  /// Send back to the common queue (owner, branch manager, super admin).
+  final bool release;
+
+  /// Assigning needs a reason (not on the Head Telecaller path, as on the web).
+  final bool reasonNeeded;
   const LeadPermissions({
     required this.work,
     required this.pick,
     required this.assign,
     required this.route,
     required this.reopen,
+    this.release = false,
+    this.reasonNeeded = true,
   });
+}
+
+/// A telecaller a lead can be given to.
+class StaffChoice {
+  final String id, name;
+  final bool offline;
+  const StaffChoice(this.id, this.name, {this.offline = false});
+}
+
+/// Same reasons as the web's Reassign dialog.
+const reassignReasons = [
+  'Not contacted',
+  'Follow-up missed',
+  'Staff unavailable',
+  'Wrong branch',
+  'Customer requested another branch',
+  'Manager decision',
+  'Other',
+];
+
+/// "Reason: note", as the web stores it.
+String reassignReason(String reason, String note) => note.trim().isEmpty ? reason : '$reason: ${note.trim()}';
+
+class DistributeResult {
+  final int assigned, skipped, telecallers;
+  final String? reason;
+  const DistributeResult({required this.assigned, required this.skipped, required this.telecallers, this.reason});
+
+  factory DistributeResult.fromJson(Map<String, dynamic> j) => DistributeResult(
+        assigned: (j['assigned'] as num?)?.toInt() ?? 0,
+        skipped: (j['skipped'] as num?)?.toInt() ?? 0,
+        telecallers: (j['telecallers'] as num?)?.toInt() ?? 0,
+        reason: j['reason'] as String?,
+      );
+
+  String get message {
+    if (reason == 'no_active_telecallers') return 'No active telecallers in this branch, so nothing was assigned.';
+    if (assigned == 0) return 'The queue is empty. Nothing to assign.';
+    final per = telecallers > 0 ? ' between $telecallers telecaller${telecallers == 1 ? '' : 's'}' : '';
+    final skip = skipped > 0 ? ' $skipped were taken by someone else first.' : '';
+    return '$assigned lead${assigned == 1 ? '' : 's'} shared$per.$skip';
+  }
 }
 
 class LeadDetail {
