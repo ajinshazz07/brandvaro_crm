@@ -25,8 +25,8 @@ Future<Map<String, List<String>>> queryFor(AppRole role, {String? client = 'c1',
 
 void main() {
   group('every scoped role limits the query', () {
-    for (final r in [AppRole.viewer, AppRole.areaManager, AppRole.owner, AppRole.manager, AppRole.headTelecaller, AppRole.telecaller]) {
-      test(r.name, () async => expect((await queryFor(r))['client_id'], ['eq.c1']));
+    for (final r in [AppRole.viewer, AppRole.owner, AppRole.manager, AppRole.headTelecaller, AppRole.telecaller]) {
+      test(r.name, () async => expect((await queryFor(r))['client_id'], ['in.("c1")']));
     }
     for (final r in [AppRole.viewer, AppRole.manager, AppRole.headTelecaller, AppRole.telecaller]) {
       test('${r.name} branch', () async => expect((await queryFor(r))['branch_id'], ['in.("b1")']));

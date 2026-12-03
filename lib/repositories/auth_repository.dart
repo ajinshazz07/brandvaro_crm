@@ -71,6 +71,14 @@ class AuthRepository {
       }
     }
 
+    final areas = <(String, String?)>[];
+    if (roles.any((r) => r.role == AppRole.areaManager)) {
+      final rows = await api(() => db.from('area_manager_assignments').select('client_id, branch_id').eq('user_id', user.id));
+      for (final r in rows) {
+        areas.add((r['client_id'] as String, r['branch_id'] as String?));
+      }
+    }
+
     final email = (profile['email'] as String?) ?? user.email ?? '';
     final name = (profile['name'] as String?)?.trim() ?? '';
     return _me = AppUser(
@@ -79,6 +87,7 @@ class AuthRepository {
       name: name.isEmpty ? email.split('@').first : name,
       roles: roles,
       bdmClientIds: bdmClients.toList(),
+      areas: areas,
     );
   }
 }

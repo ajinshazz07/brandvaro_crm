@@ -86,7 +86,7 @@ void main() {
       expect(q['source'], ['in.("Walk-In")']);
       expect(q['or'], contains('(picked_by.eq.s,assigned_to.eq.s,assigned_user_id.eq.s,head_telecaller_id.eq.s)'));
       expect(q['created_at'], ['gte.2026-11-30T18:30:00.000Z', 'lt.2026-12-02T18:30:00.000Z']);
-      expect(q['client_id'], ['eq.c']);
+      expect(q['client_id'], ['in.("c")']);
     });
     test('a closed status is possible on the general list', () async {
       expect((await urlFor(AppRole.manager, 'open', f: const LeadFilter(statuses: {'Lost'}))).queryParametersAll['status'], ['in.("Lost")']);

@@ -6,16 +6,9 @@ import '../models/dashboard.dart';
 /// show the same numbers.
 class DashboardRepository {
   static DashboardScope scopeFor(AppUser me, String? branchId) => DashboardScope(
-        clientIds: switch (me.topRole) {
-          AppRole.superAdmin => null,
-          AppRole.bdm => me.bdmClientIds,
-          _ => me.clientId == null ? null : [me.clientId!],
-        },
-        branchIds: branchId != null
-            ? [branchId]
-            : const {AppRole.manager, AppRole.viewer}.contains(me.topRole) && me.branchIds.isNotEmpty
-                ? me.branchIds
-                : null,
+        clientIds: me.scopeClientIds,
+        // Telecallers and HTCs use the workboard, not this page.
+        branchIds: branchId != null ? [branchId] : me.scopeBranchIds,
       );
 
   Future<List<Map<String, dynamic>>> _rows(String fn, Map<String, dynamic> params) async {
@@ -44,6 +37,7 @@ class DashboardRepository {
   Future<List<BranchInfo>> branches(DashboardScope s) async {
     var q = db.from('branches').select('id, name, city, status, manager_name');
     if (s.clientIds != null) q = q.inFilter('client_id', s.clientIds!);
+    if (s.branchIds != null) q = q.inFilter('id', s.branchIds!);
     final rows = await api(() => q.order('name'));
     return [for (final r in rows) BranchInfo.fromJson(r)];
   }

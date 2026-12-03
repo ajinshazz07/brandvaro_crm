@@ -38,12 +38,16 @@ class AppUser {
   /// Clients and branches a BDM reaches through client_bdms / assigned branches.
   final List<String> bdmClientIds;
 
+  /// Area manager assignments: (client, branch or null for the whole client).
+  final List<(String, String?)> areas;
+
   const AppUser({
     required this.id,
     required this.email,
     required this.name,
     required this.roles,
     this.bdmClientIds = const [],
+    this.areas = const [],
   });
 
   AppRole get topRole => roles.map((r) => r.role).reduce((a, b) => a.index < b.index ? a : b);
@@ -64,6 +68,42 @@ class AppUser {
 
   /// Same roles as the web's Online/Offline switch.
   bool get canSetAvailability => const {AppRole.telecaller, AppRole.headTelecaller, AppRole.manager}.contains(topRole);
+
+  /// Clients every query is limited to; null = all (super admin only).
+  /// Row level security is the real boundary: this keeps queries fast.
+  List<String>? get scopeClientIds => switch (topRole) {
+        AppRole.superAdmin => null,
+        AppRole.bdm => bdmClientIds,
+        AppRole.areaManager => {for (final a in areas) a.$1}.toList(),
+        _ => clientId == null ? null : [clientId!],
+      };
+
+  /// Branches every query is limited to; null = every branch of the clients.
+  List<String>? get scopeBranchIds {
+    if (topRole == AppRole.areaManager) {
+      return areas.isEmpty || areas.any((a) => a.$2 == null) ? null : [for (final a in areas) a.$2!];
+    }
+    const byBranch = {AppRole.manager, AppRole.headTelecaller, AppRole.telecaller, AppRole.viewer};
+    return byBranch.contains(topRole) && branchIds.isNotEmpty ? branchIds : null;
+  }
+
+  /// Database insert rules: owner, BDM, super admin, branch manager, HTC, telecaller.
+  bool get canAddLeads => !const {AppRole.viewer, AppRole.areaManager}.contains(topRole);
+
+  /// Same pages as the web menu for this role.
+  bool get hasFollowUpPages => !isViewer;
+
+  String get homeTitle => switch (topRole) {
+        AppRole.superAdmin => 'Network Overview',
+        AppRole.bdm => 'BDM Console',
+        AppRole.owner => 'Dealership Dashboard',
+        AppRole.areaManager => 'Area Dashboard',
+        AppRole.manager => 'Branch Dashboard',
+        AppRole.viewer => 'Overview',
+        AppRole.headTelecaller || AppRole.telecaller => 'Workboard',
+      };
+
+  String get leadsTitle => isTelecaller ? 'My Leads' : 'Leads';
 
   /// Roles the web lets work or reassign any lead they can see.
   bool get isLeadManager => const {AppRole.superAdmin, AppRole.owner, AppRole.manager}.contains(topRole);

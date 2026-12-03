@@ -124,13 +124,13 @@ class DashboardView extends StatelessWidget {
       _bar(context),
       const SizedBox(height: 16),
       if (s.title.isNotEmpty) Text(s.title.toUpperCase(), style: Ds.section(context, k.goldText)),
-      Semantics(header: true, child: Text(user.topRole == AppRole.owner ? 'Dealership Dashboard' : 'Branch Dashboard', style: Ds.title(context))),
+      Semantics(header: true, child: Text(user.homeTitle, style: Ds.title(context))),
       const SizedBox(height: 16),
       _picker(context, branches),
       const SizedBox(height: 12),
-      Tiles(columns: user.isViewer ? 1 : half, children: [
+      Tiles(columns: user.canAddLeads ? half : 1, children: [
         _button(context, Icons.refresh, s.refreshing ? 'Refreshing…' : 'Refresh data', s.refreshing ? null : () => onRefresh()),
-        if (!user.isViewer) _button(context, Icons.add, 'Add lead', onAddLead),
+        if (user.canAddLeads) _button(context, Icons.add, 'Add lead', onAddLead),
       ]),
       if (failed != null) ...[const SizedBox(height: 12), _banner(context, c == null ? failed : 'Could not refresh. Showing earlier numbers.')],
       gap,

@@ -84,14 +84,13 @@ class LeadRepository {
   /// person: an unlimited query times out on the server.
   PostgrestFilterBuilder<PostgrestList> _openTasks() {
     final me = _me;
-    if (me.topRole == AppRole.superAdmin || (me.topRole == AppRole.bdm && me.bdmClientIds.isEmpty)) {
+    if (me.scopeClientIds == null) {
       throw const AppException('Choose a dealership first. This list is not available for all dealerships at once.');
     }
     var q = db.from('lead_follow_ups').select('id, lead_id, due_at, source').eq('status', 'pending');
-    if (me.topRole == AppRole.bdm) return q.inFilter('client_id', me.bdmClientIds);
-    if (me.clientId != null) q = q.eq('client_id', me.clientId!);
-    const byBranch = {AppRole.manager, AppRole.headTelecaller, AppRole.viewer};
-    if (byBranch.contains(me.topRole) && me.branchIds.isNotEmpty) q = q.inFilter('branch_id', me.branchIds);
+    final clients = me.scopeClientIds, branches = me.scopeBranchIds;
+    if (clients != null) q = q.inFilter('client_id', clients);
+    if (branches != null) q = q.inFilter('branch_id', branches);
     return me.isTelecaller ? q.eq('assigned_staff', me.id) : q;
   }
 
@@ -162,12 +161,9 @@ class LeadRepository {
   Future<List<NamedItem>> staffOptions() async {
     final me = _me;
     var q = db.from('user_roles').select('user_id').inFilter('role', ['telecaller', 'head_telecaller']);
-    if (me.topRole == AppRole.bdm) {
-      q = q.inFilter('client_id', me.bdmClientIds);
-    } else if (me.clientId != null) {
-      q = q.eq('client_id', me.clientId!);
-    }
-    if (me.topRole == AppRole.manager && me.branchIds.isNotEmpty) q = q.inFilter('branch_id', me.branchIds);
+    final clients = me.scopeClientIds, branches = me.scopeBranchIds;
+    if (clients != null) q = q.inFilter('client_id', clients);
+    if (branches != null) q = q.inFilter('branch_id', branches);
     final roles = await api(() => q);
     final ids = {for (final r in roles) r['user_id'] as String}.toList();
     if (ids.isEmpty) return [];
@@ -178,9 +174,9 @@ class LeadRepository {
   Future<List<NamedItem>> myBranches() async {
     final me = _me;
     var q = db.from('branches').select('id, name').eq('status', 'active');
-    if (me.isFieldStaff || me.topRole == AppRole.manager) {
-      if (me.branchIds.isNotEmpty) q = q.inFilter('id', me.branchIds);
-    }
+    final clients = me.scopeClientIds, branches = me.scopeBranchIds;
+    if (clients != null) q = q.inFilter('client_id', clients);
+    if (branches != null) q = q.inFilter('id', branches);
     final rows = await api(() => q.order('name'));
     return [for (final r in rows) NamedItem(r['id'] as String, r['name'] as String)];
   }

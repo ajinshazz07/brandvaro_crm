@@ -117,15 +117,11 @@ class LeadMetrics {
         .or('source_verified.is.null,source_verified.eq.true')
         .isFilter('review_reason', null)
         .or('is_test.is.null,is_test.eq.false');
-    // Always narrow by client when known. Without it the database checks
+    // Always narrow by client and branch. Without it the database checks
     // visibility on every lead of every client and times out.
-    if (me.topRole == AppRole.superAdmin) return q;
-    if (me.topRole == AppRole.bdm) {
-      return me.bdmClientIds.isEmpty ? q : q.inFilter('client_id', me.bdmClientIds);
-    }
-    if (me.clientId != null) q = q.eq('client_id', me.clientId!);
-    const branchRoles = {AppRole.manager, AppRole.headTelecaller, AppRole.telecaller, AppRole.viewer};
-    if (branchRoles.contains(me.topRole) && me.branchIds.isNotEmpty) q = q.inFilter('branch_id', me.branchIds);
+    final clients = me.scopeClientIds, branches = me.scopeBranchIds;
+    if (clients != null) q = q.inFilter('client_id', clients);
+    if (branches != null) q = q.inFilter('branch_id', branches);
     return q;
   }
 }
