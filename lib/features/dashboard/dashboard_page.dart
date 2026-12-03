@@ -17,35 +17,70 @@ import 'widgets/kit.dart';
 import 'widgets/sections.dart';
 
 class DashboardPage extends StatelessWidget {
-  final AppUser user;
+  final AppUser user; // narrowed to the chosen dealership, not the branch
   final VoidCallback onOpenSettings;
-  const DashboardPage({super.key, required this.user, required this.onOpenSettings});
+  final String? initialBranch;
+  final void Function(String? branchId)? onBranch;
+  final void Function(String? clientId)? onClient;
+  final void Function(String label)? onScopeLabel;
+  const DashboardPage({
+    super.key, required this.user, required this.onOpenSettings, this.initialBranch, this.onBranch, this.onClient, this.onScopeLabel,
+  });
 
   @override
   Widget build(BuildContext context) => BlocProvider(
         create: (_) {
           final leads = context.read<LeadRepository>();
-          return DashboardCubit(context.read<DashboardRepository>(), user, (b) => leads.count('stale_picks', branchId: b))..refresh();
+          return DashboardCubit(context.read<DashboardRepository>(), user, (b) => leads.count('stale_picks', branchId: b), branchId: initialBranch)
+            ..refresh();
         },
-        child: _Poller(child: _Connected(user: user, onOpenSettings: onOpenSettings)),
+        child: _Poller(child: _Connected(page: this)),
       );
 }
 
 class _Connected extends StatelessWidget {
-  final AppUser user;
-  final VoidCallback onOpenSettings;
-  const _Connected({required this.user, required this.onOpenSettings});
+  final DashboardPage page;
+  const _Connected({required this.page});
+
+  /// A remembered choice that is no longer allowed is dropped.
+  void _check(BuildContext context, DashboardState s) {
+    final cubit = context.read<DashboardCubit>();
+    final branches = s.branches.data;
+    if (branches != null && s.branchId != null && !branches.any((b) => b.id == s.branchId)) {
+      cubit.selectBranch(null);
+      page.onBranch?.call(null);
+      return;
+    }
+    final clients = s.clients.data;
+    final chosen = page.user.selectedClientId;
+    if (clients != null && chosen != null && !clients.any((c) => c.$1 == chosen)) {
+      page.onClient?.call(null);
+      return;
+    }
+    final names = [
+      if (chosen != null) clients?.where((c) => c.$1 == chosen).map((c) => c.$2).firstOrNull,
+      if (s.branchId != null) branches?.where((b) => b.id == s.branchId).map((b) => b.name).firstOrNull,
+    ].nonNulls;
+    if (names.isNotEmpty) page.onScopeLabel?.call(names.join(' · '));
+  }
 
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<DashboardCubit>();
-    return BlocBuilder<DashboardCubit, DashboardState>(
+    final user = page.user;
+    return BlocConsumer<DashboardCubit, DashboardState>(
+      listenWhen: (a, b) => a.branches != b.branches || a.clients != b.clients || a.branchId != b.branchId,
+      listener: _check,
       builder: (context, s) => DashboardView(
         user: user,
         state: s,
         onRefresh: cubit.refresh,
-        onBranch: cubit.selectBranch,
-        onOpenSettings: onOpenSettings,
+        onBranch: (id) {
+          cubit.selectBranch(id);
+          page.onBranch?.call(id);
+        },
+        onClient: page.onClient,
+        onOpenSettings: page.onOpenSettings,
         onAddLead: () async {
           final id = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const AddLeadPage()));
           if (!context.mounted) return;
@@ -71,11 +106,12 @@ class DashboardView extends StatelessWidget {
   final DashboardState state;
   final Future<void> Function() onRefresh;
   final void Function(String? id) onBranch;
+  final void Function(String? id)? onClient;
   final VoidCallback onOpenSettings, onAddLead;
   final void Function(String metric, String title) onOpenList;
 
   const DashboardView({
-    super.key, required this.user, required this.state, required this.onRefresh, required this.onBranch,
+    super.key, required this.user, required this.state, required this.onRefresh, required this.onBranch, this.onClient,
     required this.onOpenSettings, required this.onAddLead, required this.onOpenList,
   });
 
@@ -126,7 +162,12 @@ class DashboardView extends StatelessWidget {
       if (s.title.isNotEmpty) Text(s.title.toUpperCase(), style: Ds.section(context, k.goldText)),
       Semantics(header: true, child: Text(user.homeTitle, style: Ds.title(context))),
       const SizedBox(height: 16),
-      _picker(context, branches),
+      if (user.canPickClient && onClient != null) ...[
+        _choice(context, 'Dealership', user.selectedClientId, s.clients.data ?? const [],
+            all: user.topRole == AppRole.superAdmin ? 'All dealerships (network)' : 'All my dealerships', onPick: onClient!),
+        const SizedBox(height: 12),
+      ],
+      _choice(context, 'Branch', s.branchId, [for (final b in branches) (b.id, b.name)], all: 'All Branches', onPick: onBranch),
       const SizedBox(height: 12),
       Tiles(columns: user.canAddLeads ? half : 1, children: [
         _button(context, Icons.refresh, s.refreshing ? 'Refreshing…' : 'Refresh data', s.refreshing ? null : () => onRefresh()),
@@ -257,21 +298,22 @@ class DashboardView extends StatelessWidget {
     );
   }
 
-  Widget _picker(BuildContext context, List<BranchInfo> branches) {
+  Widget _choice(BuildContext context, String label, String? selected, List<(String, String)> options,
+      {required String all, required void Function(String?) onPick}) {
     final k = context.colors;
-    final name = branches.where((b) => b.id == state.branchId).map((b) => b.name).firstOrNull ?? 'All Branches';
+    final name = options.where((o) => o.$1 == selected).map((o) => o.$2).firstOrNull ?? all;
     return Semantics(
-      button: true, label: 'Branch: $name. Change', excludeSemantics: true,
+      button: true, label: '$label: $name. Change', excludeSemantics: true,
       child: Material(
         color: k.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: k.borderStrong)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: branches.isEmpty ? null : () => _pick(context, branches),
+          onTap: options.isEmpty ? null : () => _pick(context, options, selected, all, onPick),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(children: [
-              Text('BRANCH', style: Ds.label(context)),
+              Text(label.toUpperCase(), style: Ds.label(context)),
               const SizedBox(width: 12),
               Expanded(child: Text(name, style: Ds.body(context))),
               Icon(Icons.expand_more, color: k.muted),
@@ -282,8 +324,9 @@ class DashboardView extends StatelessWidget {
     );
   }
 
-  Future<void> _pick(BuildContext context, List<BranchInfo> branches) async {
-    // A record, so "All Branches" (null) differs from closing the sheet.
+  Future<void> _pick(BuildContext context, List<(String, String)> options, String? selected, String all,
+      void Function(String?) onPick) async {
+    // A record, so "all" (null) differs from closing the sheet.
     final chosen = await showModalBottomSheet<(String?,)>(
       context: context,
       showDragHandle: true,
@@ -291,17 +334,17 @@ class DashboardView extends StatelessWidget {
       constraints: BoxConstraints(maxWidth: 640, maxHeight: MediaQuery.sizeOf(context).height * 0.7),
       builder: (context) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
-          for (final (id, name) in [(null, 'All Branches'), for (final b in branches) (b.id, b.name)])
+          for (final (id, name) in [(null, all), for (final o in options) (o.$1, o.$2)])
             ListTile(
               title: Text(name),
-              selected: id == state.branchId,
-              trailing: id == state.branchId ? const Icon(Icons.check) : null,
+              selected: id == selected,
+              trailing: id == selected ? const Icon(Icons.check) : null,
               onTap: () => Navigator.of(context).pop((id,)),
             ),
         ]),
       ),
     );
-    if (chosen != null) onBranch(chosen.$1);
+    if (chosen != null && chosen.$1 != selected) onPick(chosen.$1);
   }
 }
 

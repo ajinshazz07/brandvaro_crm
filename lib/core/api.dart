@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// The only error type the UI ever sees. Its message is safe to show.
@@ -14,6 +15,12 @@ class AppException implements Exception {
 
 /// The one shared client. Initialised once in main().
 SupabaseClient get db => Supabase.instance.client;
+
+/// False after a request could not reach the server; true again after the
+/// next one that does. Nothing is queued while offline.
+final connection = ValueNotifier<bool>(true);
+
+bool _isNetwork(Object e) => e is SocketException || e is AuthRetryableFetchException || e is http.ClientException;
 
 /// Codes raised by the database functions → plain messages (same as the web).
 const _serverMessages = {
@@ -54,24 +61,31 @@ String friendlyDbError(String? code, String message) {
 /// session always ends at the sign-in screen.
 Future<T> api<T>(Future<T> Function() call) async {
   try {
-    return await call().timeout(const Duration(seconds: 15));
+    final result = await call().timeout(const Duration(seconds: 15));
+    connection.value = true;
+    return result;
   } on TimeoutException {
     throw const AppException('The server is taking too long. Check your network and tap Retry.');
   } on PostgrestException catch (e) {
+    connection.value = true; // the server answered
     if (_expiredCodes.contains(e.code)) {
       await _endSession();
       throw const AppException('Your session has expired. Please sign in again.');
     }
     throw AppException(friendlyDbError(e.code, e.message));
   } on AuthRetryableFetchException {
+    connection.value = false;
     throw const AppException('Could not reach the server. Check your network and tap Retry.');
   } on AuthException catch (e) {
+    connection.value = true;
     throw AppException(e.message);
   } on SocketException {
+    connection.value = false;
     throw const AppException('Could not reach the server. Check your network and tap Retry.');
   } on AppException {
     rethrow;
   } catch (e, stack) {
+    if (_isNetwork(e)) connection.value = false;
     // The user sees a plain message; developers need the real cause.
     if (kDebugMode) debugPrint('[API] unexpected error: ${e.runtimeType}\n$stack');
     throw const AppException('Could not reach the server. Check your network and tap Retry.');

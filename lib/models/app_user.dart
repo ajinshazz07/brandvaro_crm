@@ -41,6 +41,9 @@ class AppUser {
   /// Area manager assignments: (client, branch or null for the whole client).
   final List<(String, String?)> areas;
 
+  /// The person's own narrowing choice; only ever makes the scope smaller.
+  final String? selectedClientId, selectedBranchId;
+
   const AppUser({
     required this.id,
     required this.email,
@@ -48,16 +51,37 @@ class AppUser {
     required this.roles,
     this.bdmClientIds = const [],
     this.areas = const [],
+    this.selectedClientId,
+    this.selectedBranchId,
   });
 
-  AppRole get topRole => roles.map((r) => r.role).reduce((a, b) => a.index < b.index ? a : b);
+  /// Several dealerships: super admin, BDM, multi-client area manager.
+  bool get canPickClient =>
+      topRole == AppRole.superAdmin || ((topRole == AppRole.bdm || topRole == AppRole.areaManager) && (_baseClients?.length ?? 0) > 1);
 
-  String? get clientId {
+  AppUser withScope(String? clientId, String? branchId) => AppUser(
+        id: id, email: email, name: name, roles: roles, bdmClientIds: bdmClientIds, areas: areas,
+        selectedClientId: clientId, selectedBranchId: branchId,
+      );
+
+  List<String>? get _baseClients => switch (topRole) {
+        AppRole.superAdmin => null,
+        AppRole.bdm => bdmClientIds,
+        AppRole.areaManager => {for (final a in areas) a.$1}.toList(),
+        _ => _roleClient == null ? null : [_roleClient!],
+      };
+
+  String? get _roleClient {
     for (final r in roles) {
       if (r.clientId != null) return r.clientId;
     }
     return null;
   }
+
+  AppRole get topRole => roles.map((r) => r.role).reduce((a, b) => a.index < b.index ? a : b);
+
+  /// The one dealership this person works in now, if any.
+  String? get clientId => selectedClientId ?? (_baseClients?.length == 1 ? _baseClients!.first : _roleClient);
 
   List<String> get branchIds => {for (final r in roles) if (r.branchId != null) r.branchId!}.toList();
 
@@ -71,15 +95,22 @@ class AppUser {
 
   /// Clients every query is limited to; null = all (super admin only).
   /// Row level security is the real boundary: this keeps queries fast.
-  List<String>? get scopeClientIds => switch (topRole) {
-        AppRole.superAdmin => null,
-        AppRole.bdm => bdmClientIds,
-        AppRole.areaManager => {for (final a in areas) a.$1}.toList(),
-        _ => clientId == null ? null : [clientId!],
-      };
+  List<String>? get scopeClientIds {
+    final base = _baseClients;
+    final s = selectedClientId;
+    if (s != null && (base == null || base.contains(s))) return [s];
+    return base;
+  }
 
   /// Branches every query is limited to; null = every branch of the clients.
   List<String>? get scopeBranchIds {
+    final base = _baseBranches;
+    final s = selectedBranchId;
+    if (s != null && (base == null || base.contains(s))) return [s];
+    return base;
+  }
+
+  List<String>? get _baseBranches {
     if (topRole == AppRole.areaManager) {
       return areas.isEmpty || areas.any((a) => a.$2 == null) ? null : [for (final a in areas) a.$2!];
     }

@@ -85,7 +85,7 @@ class LeadRepository {
   PostgrestFilterBuilder<PostgrestList> _openTasks() {
     final me = _me;
     if (me.scopeClientIds == null) {
-      throw const AppException('Choose a dealership first. This list is not available for all dealerships at once.');
+      throw const AppException('Choose a dealership on the Home tab first. This list is not available for all dealerships at once.');
     }
     var q = db.from('lead_follow_ups').select('id, lead_id, due_at, source').eq('status', 'pending');
     final clients = me.scopeClientIds, branches = me.scopeBranchIds;

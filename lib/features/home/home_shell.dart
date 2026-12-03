@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/theme_controller.dart';
+import '../../core/api.dart';
+import '../../core/theme/app_theme.dart';
 import '../../models/app_user.dart';
+import '../../repositories/auth_repository.dart';
 import '../../repositories/settings_repository.dart';
 import '../auth/session_cubit.dart';
 import '../calendar/calendar_page.dart';
@@ -45,6 +48,20 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
+  late (String?, String?) _scope = context.read<AuthRepository>().scope;
+  String? _scopeLabel;
+
+  /// Every page follows the chosen dealership and branch, like the web.
+  Future<void> _setScope(String? clientId, String? branchId) async {
+    if ((clientId, branchId) == _scope) return;
+    await context.read<AuthRepository>().setScope(clientId, branchId);
+    if (!mounted) return;
+    setState(() {
+      _scope = (clientId, branchId);
+      _scopeLabel = null;
+      _opened.removeWhere((i) => i != _tab); // other pages reload on next visit
+    });
+  }
 
   /// Tabs load when first opened, not all at sign-in.
   final _opened = {0};
@@ -56,23 +73,55 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final u = widget.user;
+    final base = widget.user;
+    final u = base.withScope(_scope.$1, _scope.$2);
     final tabs = tabsFor(u);
+    final scopeKey = '${_scope.$1}|${_scope.$2}';
     final settings = tabs.indexWhere((t) => t.kind == TabKind.settings);
     Widget page(TabKind k) => switch (k) {
-          TabKind.home => u.isFieldStaff ? WorkboardPage(user: u) : DashboardPage(user: u, onOpenSettings: () => _open(settings)),
+          TabKind.home => u.isFieldStaff
+              ? WorkboardPage(user: u)
+              : DashboardPage(
+                  key: ValueKey('home|${_scope.$1}'),
+                  user: base.withScope(_scope.$1, null),
+                  initialBranch: _scope.$2,
+                  onOpenSettings: () => _open(settings),
+                  onBranch: (b) => _setScope(_scope.$1, b),
+                  onClient: (c) => _setScope(c, null),
+                  onScopeLabel: (l) {
+                    if (l != _scopeLabel) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _scopeLabel = l) : null);
+                  },
+                ),
           TabKind.leads => LeadListPage(
-              key: const ValueKey('leads'), metric: u.isFieldStaff ? 'my_open' : 'open', title: u.leadsTitle, user: u, showAddButton: u.canAddLeads),
-          TabKind.today => WorkQueuePage(user: u),
-          TabKind.calendar => CalendarPage(user: u),
+              key: ValueKey('leads|$scopeKey'),
+              metric: u.isFieldStaff ? 'my_open' : 'open',
+              title: u.leadsTitle,
+              user: u,
+              showAddButton: u.canAddLeads),
+          TabKind.today => WorkQueuePage(key: ValueKey('today|$scopeKey'), user: u),
+          TabKind.calendar => CalendarPage(key: ValueKey('calendar|$scopeKey'), user: u),
           TabKind.settings => SettingsPage(user: u, theme: context.read<ThemeController>(), onSignOut: context.read<SessionCubit>().signOut),
         };
 
     final shell = Scaffold(
-      body: IndexedStack(index: _tab, children: [
-        for (var i = 0; i < tabs.length; i++)
-          TickerMode(enabled: i == _tab, child: _opened.contains(i) ? page(tabs[i].kind) : const SizedBox.shrink()),
-      ]),
+      body: ValueListenableBuilder<bool>(
+        valueListenable: connection,
+        builder: (context, online, _) {
+          final strip = tabs[_tab].kind != TabKind.home && tabs[_tab].kind != TabKind.settings && (_scope.$1 != null || _scope.$2 != null);
+          final pages = IndexedStack(index: _tab, children: [
+            for (var i = 0; i < tabs.length; i++)
+              TickerMode(enabled: i == _tab, child: _opened.contains(i) ? page(tabs[i].kind) : const SizedBox.shrink()),
+          ]);
+          return Column(children: [
+            if (!online) const OfflineBanner(),
+            if (strip)
+              ScopeStrip(
+                  label: _scopeLabel ?? 'Chosen dealership or branch', topInset: online, onChange: () => _open(0), onClear: () => _setScope(null, null)),
+            // The banners already sit below the status bar.
+            Expanded(child: online && !strip ? pages : MediaQuery.removePadding(context: context, removeTop: true, child: pages)),
+          ]);
+        },
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: _open,
@@ -81,4 +130,55 @@ class _HomeShellState extends State<HomeShell> {
     );
     return BlocProvider(create: (_) => AvailabilityCubit(context.read<SettingsRepository>())..load(), child: shell);
   }
+}
+
+/// Shown on every page while the server cannot be reached.
+class OfflineBanner extends StatelessWidget {
+  const OfflineBanner({super.key});
+  @override
+  Widget build(BuildContext context) => Semantics(
+        liveRegion: true,
+        child: Material(
+          color: context.colors.warning.withValues(alpha: 0.16),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(children: [
+                Icon(Icons.cloud_off_outlined, size: 20, color: context.colors.warningText),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text('No connection. Nothing can be saved until you are back online.'),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Reminds that pages show one dealership or branch only.
+class ScopeStrip extends StatelessWidget {
+  final String label;
+  final bool topInset; // false when another banner already sits above
+  final VoidCallback onChange, onClear;
+  const ScopeStrip({super.key, required this.label, this.topInset = true, required this.onChange, required this.onClear});
+  @override
+  Widget build(BuildContext context) => Material(
+        color: context.colors.gold.withValues(alpha: 0.12),
+        child: SafeArea(
+          bottom: false,
+          top: topInset,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 16, right: 4),
+            child: Row(children: [
+              Icon(Icons.filter_alt_outlined, size: 18, color: context.colors.goldText),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Showing: $label', maxLines: 2, overflow: TextOverflow.ellipsis)),
+              TextButton(onPressed: onChange, child: const Text('Change')),
+              IconButton(tooltip: 'Show all', onPressed: onClear, icon: const Icon(Icons.close, size: 20)),
+            ]),
+          ),
+        ),
+      );
 }

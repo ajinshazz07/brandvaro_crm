@@ -29,22 +29,25 @@ class DashboardState {
   final Part<Enquiries> enquiries;
   final Part<RevenueAnalytics> revenue;
   final Part<TeamBoard> board;
+  final Part<List<(String, String)>> clients;
 
   const DashboardState({
     this.branchId, this.refreshing = false, this.title = '',
     this.counts = const Part(), this.team = const Part(), this.stale = const Part(), this.branches = const Part(),
     this.people = const Part(), this.enquiries = const Part(), this.revenue = const Part(), this.board = const Part(),
+    this.clients = const Part(),
   });
 
   DashboardState copy({
     bool? refreshing, String? title, Part<DashboardCounts>? counts, Part<TeamPerformance?>? team, Part<int>? stale,
     Part<List<BranchInfo>>? branches, Part<DashboardPeople>? people, Part<Enquiries>? enquiries,
-    Part<RevenueAnalytics>? revenue, Part<TeamBoard>? board,
+    Part<RevenueAnalytics>? revenue, Part<TeamBoard>? board, Part<List<(String, String)>>? clients,
   }) =>
       DashboardState(
         branchId: branchId, refreshing: refreshing ?? this.refreshing, title: title ?? this.title,
         counts: counts ?? this.counts, team: team ?? this.team, stale: stale ?? this.stale, branches: branches ?? this.branches,
         people: people ?? this.people, enquiries: enquiries ?? this.enquiries, revenue: revenue ?? this.revenue, board: board ?? this.board,
+        clients: clients ?? this.clients,
       );
 }
 
@@ -61,7 +64,7 @@ class DashboardCubit extends Cubit<DashboardState> {
   int _version = 0; // replies for an older branch are ignored
   Future<void>? _running;
 
-  DashboardCubit(this._repo, this._me, this._stalePicks) : super(const DashboardState());
+  DashboardCubit(this._repo, this._me, this._stalePicks, {String? branchId}) : super(DashboardState(branchId: branchId));
 
   /// The key numbers refresh once a minute while visible; the rest on demand.
   void setActive(bool active) {
@@ -79,7 +82,7 @@ class DashboardCubit extends Cubit<DashboardState> {
     if (id == state.branchId) return Future.value();
     _version++;
     _running = null;
-    emit(DashboardState(branchId: id, title: state.title, branches: state.branches));
+    emit(DashboardState(branchId: id, title: state.title, branches: state.branches, clients: state.clients));
     return refresh();
   }
 
@@ -109,6 +112,8 @@ class DashboardCubit extends Cubit<DashboardState> {
       await Future.wait([
         _loadTitle(v),
         _part(v, () => _repo.branches(DashboardRepository.scopeFor(_me, null)), (s) => s.branches, (s, p) => s.copy(branches: p)),
+        if (_me.canPickClient && !state.clients.loaded)
+          _part(v, () => _repo.clients(_me), (s) => s.clients, (s, p) => s.copy(clients: p)),
       ]);
       if (isClosed || v != _version) return;
       final branches = state.branches.data ?? const <BranchInfo>[];

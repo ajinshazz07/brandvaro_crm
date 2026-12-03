@@ -2,19 +2,34 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/api.dart';
 import '../core/config/supabase_config.dart';
+import '../core/storage/scope_store.dart';
 import '../models/app_user.dart';
 
 /// Supabase Auth of the existing project: web accounts sign in here unchanged.
 /// There is no registration: sign-up is disabled on the project and accounts
 /// are created by an administrator in the web app.
 class AuthRepository {
-  AppUser? _me;
+  final ScopeStore _store;
+  AuthRepository({ScopeStore store = const ScopeStore()}) : _store = store;
 
-  /// The signed-in user, after [loadMe]. Never trust this for security.
+  AppUser? _me;
+  (String?, String?) _scope = (null, null);
+
+  /// The signed-in user with their chosen dealership and branch, after
+  /// [loadMe]. Never trust this for security.
   AppUser get me {
     final m = _me;
     if (m == null || m.id != db.auth.currentUser?.id) throw const AppException('Please sign in again.');
-    return m;
+    return m.withScope(_scope.$1, _scope.$2);
+  }
+
+  (String?, String?) get scope => _scope;
+
+  /// Narrows every page to one dealership and/or branch, and remembers it.
+  Future<void> setScope(String? clientId, String? branchId) async {
+    _scope = (clientId, branchId);
+    final m = _me;
+    if (m != null) await _store.save(m.id, clientId, branchId);
   }
 
   bool get hasSession => db.auth.currentSession != null;
@@ -31,6 +46,7 @@ class AuthRepository {
 
   Future<void> signOut() async {
     _me = null;
+    _scope = (null, null);
     try {
       // This device only: the same person may be working in the web app.
       await db.auth.signOut(scope: SignOutScope.local);
@@ -81,7 +97,7 @@ class AuthRepository {
 
     final email = (profile['email'] as String?) ?? user.email ?? '';
     final name = (profile['name'] as String?)?.trim() ?? '';
-    return _me = AppUser(
+    final base = AppUser(
       id: user.id,
       email: email,
       name: name.isEmpty ? email.split('@').first : name,
@@ -89,5 +105,9 @@ class AuthRepository {
       bdmClientIds: bdmClients.toList(),
       areas: areas,
     );
+    _scope = await _store.load(user.id);
+    if (!base.canPickClient) _scope = (null, _scope.$2);
+    _me = base;
+    return base;
   }
 }

@@ -27,6 +27,15 @@ class DashboardRepository {
     return rows.isEmpty ? null : TeamPerformance.fromJson(rows.first);
   }
 
+  /// Dealerships this person may choose between.
+  Future<List<(String, String)>> clients(AppUser me) async {
+    final allowed = me.withScope(null, null).scopeClientIds;
+    var q = db.from('clients').select('id, name');
+    if (allowed != null) q = q.inFilter('id', allowed);
+    final rows = await api(() => q.order('name').limit(500));
+    return [for (final r in rows) (r['id'] as String, (r['name'] as String?) ?? 'Dealership')];
+  }
+
   Future<String> clientTitle(String clientId) async {
     final c = await api(() => db.from('clients').select('name, brand').eq('id', clientId).maybeSingle());
     if (c == null) return '';
