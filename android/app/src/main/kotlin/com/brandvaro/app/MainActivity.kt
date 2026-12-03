@@ -1,4 +1,4 @@
-package com.example.brandvaro_crm
+package com.brandvaro.app
 
 import io.flutter.embedding.android.FlutterActivity
 

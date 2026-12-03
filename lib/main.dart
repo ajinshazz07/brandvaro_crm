@@ -91,7 +91,7 @@ class App extends StatelessWidget {
       valueListenable: context.read<ThemeController>().mode,
       builder: (context, mode, _) => MaterialApp(
         themeMode: mode,
-        title: 'Auto Lead Pro',
+        title: 'Brandvaro',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),

@@ -1,0 +1,36 @@
+# Release setup (Android)
+
+| Item | Value |
+|---|---|
+| App ID | `com.brandvaro.app` (permanent after the first Play upload) |
+| App name | Brandvaro |
+| Icon | Web `public/icon-512*.png` → `assets/icon/`; regenerate with `dart run flutter_launcher_icons` |
+| Version | `pubspec.yaml` `version:` (raise the `+N` build number for every upload) |
+
+## Signing
+- Upload key: `~/Keys/brandvaro/upload-keystore.jks` (alias `upload`), outside the project.
+- Passwords: `android/key.properties` (git-ignored) and a copy in `~/Keys/brandvaro/key.properties.backup`.
+- **Back up both files somewhere safe and private** (password manager or encrypted drive).
+  Use Google Play App Signing: if the upload key is lost, Play support can reset it.
+- Without `android/key.properties`, release builds use the debug key and print a warning. Never upload those.
+
+## Build
+```
+flutter build appbundle --release --dart-define-from-file=env/supabase.json
+# → build/app/outputs/bundle/release/app-release.aab
+```
+Debug logging of API calls exists only in debug builds.
+
+## Play Console: Data safety answers (check before submitting)
+- Collects: name, email (account); phone number, name, other info (customer enquiries, "provided by the business").
+- Shared with third parties: no (service providers only).
+- Encrypted in transit: yes. Users can request deletion: yes, via dealership/contact email.
+- No ads, no location, no contacts, no call logs, no photos.
+- Privacy policy URL: publish `docs/privacy-policy.md` once completed.
+
+## Before the first upload
+1. Step 5 (real-data testing) done and fixed.
+2. Privacy policy completed and published.
+3. Store listing: short and full description, 512×512 icon (`assets/icon/icon-512.png`),
+   feature graphic 1024×500, at least 2 phone screenshots.
+4. Start with **Internal testing** (up to 100 testers by email).
