@@ -36,19 +36,17 @@ class LeadRepository {
     final me = _me;
     final now = DateTime.now();
     final values = await api(() => Future.wait([
-          for (final m in unique)
-            LeadMetrics.apply(db.from('leads').count(CountOption.exact), m, me, now).then((n) => n),
+          for (final m in unique) LeadMetrics.apply(db.from('leads').count(CountOption.exact), m, me, now).then((n) => n),
         ]));
     return {for (var i = 0; i < unique.length; i++) unique[i]: values[i]};
   }
 
-  Future<int> count(String metric, {String? branchId}) => api(() async =>
-      await LeadMetrics.apply(db.from('leads').count(CountOption.exact), metric, _me, DateTime.now(), branchId: branchId));
+  Future<int> count(String metric, {String? branchId}) =>
+      api(() async => await LeadMetrics.apply(db.from('leads').count(CountOption.exact), metric, _me, DateTime.now(), branchId: branchId));
 
   Future<List<Lead>> list(String metric, {String? branchId, String? search, LeadFilter? filter, int offset = 0, int limit = 30}) async {
     final me = _me;
-    var q = LeadMetrics.apply(db.from('leads').select(_columns), metric, me, DateTime.now(),
-        branchId: branchId, filter: filter);
+    var q = LeadMetrics.apply(db.from('leads').select(_columns), metric, me, DateTime.now(), branchId: branchId, filter: filter);
     final s = cleanSearch(search);
     if (s.isNotEmpty) q = q.or('name.ilike.%$s%,phone.ilike.%$s%,model.ilike.%$s%');
     final byFollowup = LeadMetrics.sortByFollowup(metric);
@@ -76,7 +74,9 @@ class LeadRepository {
     final names = await _profileNames([for (final a in activity) a['by_user_id'] as String?]);
     return LeadDetail(
       lead,
-      [for (final a in activity) TimelineItem.fromJson({...a, 'user_name': names[a['by_user_id']]})],
+      [
+        for (final a in activity) TimelineItem.fromJson({...a, 'user_name': names[a['by_user_id']]})
+      ],
       permissionsFor(_me, row, headTcActive: results[2] as bool),
     );
   }
@@ -154,8 +154,7 @@ class LeadRepository {
         .order('due_at', ascending: true)
         .limit(_calendarLimit + 1));
     final tasks = [for (final r in rows.take(_calendarLimit)) FollowUpTask.fromJson(r)];
-    return CalendarData.build(
-        from: grid.first, tasks: tasks, leads: await _leadsOf(tasks, now), now: now, capped: rows.length > _calendarLimit);
+    return CalendarData.build(from: grid.first, tasks: tasks, leads: await _leadsOf(tasks, now), now: now, capped: rows.length > _calendarLimit);
   }
 
   /// Telecallers and head telecallers, for the staff filter of manager roles.
@@ -200,12 +199,8 @@ class LeadRepository {
       ];
     }
     // Owners are not covered by that function: read the roles they may see.
-    final roles = await api(() => db
-        .from('user_roles')
-        .select('user_id')
-        .eq('client_id', lead.clientId)
-        .eq('branch_id', lead.branchId!)
-        .eq('role', 'telecaller'));
+    final roles = await api(
+        () => db.from('user_roles').select('user_id').eq('client_id', lead.clientId).eq('branch_id', lead.branchId!).eq('role', 'telecaller'));
     final ids = {for (final r in roles) r['user_id'] as String}.toList();
     if (ids.isEmpty) return [];
     final people = await api(
@@ -228,8 +223,8 @@ class LeadRepository {
     final row = await _row(leadId);
     if (userId != null && _me.isHeadTelecaller && await _headTcActive(row['branch_id'] as String)) {
       final again = row['assigned_to'] != null || row['head_tc_assigned_at'] != null;
-      await api(() async => await db.rpc(again ? 'head_tc_reassign_lead' : 'head_tc_assign_lead',
-          params: {'_lead_id': leadId, '_telecaller_id': userId}));
+      await api(
+          () async => await db.rpc(again ? 'head_tc_reassign_lead' : 'head_tc_assign_lead', params: {'_lead_id': leadId, '_telecaller_id': userId}));
       return;
     }
     final why = reason?.trim() ?? '';
@@ -242,7 +237,10 @@ class LeadRepository {
   /// Telecallers this lead can go to, Offline people last (as on the web).
   Future<List<StaffChoice>> assignChoices(Lead lead) async {
     final people = await branchTelecallers(lead);
-    final ids = [for (final p in people) if (p.id != lead.assignedTo) p.id];
+    final ids = [
+      for (final p in people)
+        if (p.id != lead.assignedTo) p.id
+    ];
     if (ids.isEmpty) return [];
     final now = DateTime.now();
     final offline = <String>{};
@@ -371,50 +369,147 @@ class LeadRepository {
     if (saved.isEmpty) throw const AppException('The call could not be saved. Please try again.');
     await _closeStaleAttempts(lead.id, outcome);
 
-    // 2. Timeline. A trigger may close the lead when the remark is negative.
-    final before = await _row(lead.id);
-    await _log(before, 'call_logged', 'Call logged · $outcome · ${durationSec ?? 0}s · $text', required: true);
-    final fresh = await _row(lead.id);
-    final status = fresh['status'] as String;
-    final closedByTrigger = terminalStatuses.contains(status);
-
-    // 3. The lead.
-    final contacted = contactedOutcomes.contains(outcome);
-    var finalStatus = status;
-    if (closedAs != null) {
-      finalStatus = closedAs;
-    } else if (!closedByTrigger) {
-      if (outcome == 'Booking') finalStatus = 'Booking';
-      if (contacted && finalStatus == 'New') finalStatus = 'Contacted';
-    }
-    final terminal = terminalStatuses.contains(finalStatus);
-    final temp = terminal ? 'Cold' : classifyTemperature(text, outcome, finalStatus);
-    await _updateLead(lead.id, {
-      // The engagement trigger already counted this call (and its click).
-      // Like the web, one finished call counts once.
-      'call_attempts': lead.callAttempts + 1,
-      'last_action_at': _iso(now),
-      'remarks': text,
-      if (modelName != null) 'model_name': modelName,
-      if (paymentType != null) 'payment_type': paymentType,
-      if (temperature != null) 'interest_level': guardInterest(temperature, text, outcome, finalStatus),
-      if (temp != null) 'temperature': temp,
-      if (finalStatus != status) 'status': finalStatus,
-      if (contacted && fresh['first_response_mins'] == null)
-        'first_response_mins': minutesSince(lead.createdAt, now),
-    });
-
-    // 4. Follow-ups. Terminal leads: the database cancels them by itself.
-    if (!terminal) {
-      // New one first: if the connection drops, the lead stays in the queue.
-      final old = await _pendingFollowups(lead.id);
-      if (next != null) {
-        await _insertFollowup(fresh, next, source: 'call_outcome', notes: 'From call outcome: $outcome');
-      }
-      await _closeFollowups(old, completed: contacted);
-    }
+    // Steps 2-4 can fail half way: the caller can finish them with [finishCall].
+    final save = CallSave(
+      lead: lead,
+      outcome: outcome,
+      text: text,
+      next: next,
+      at: now,
+      durationSec: durationSec,
+      model: modelName,
+      paymentType: paymentType,
+      temperature: temperature,
+    );
+    await _finish(save, resume: false);
     return false;
   }
+
+  /// Finishes a call save that stopped half way. Every step first checks
+  /// what the server already has, so nothing is saved twice.
+  Future<void> finishCall(CallSave save) => _finish(save, resume: true);
+
+  Future<void> _finish(CallSave save, {required bool resume}) async {
+    final lead = save.lead, text = save.text, now = save.at, outcome = save.outcome;
+    try {
+      // 2. Timeline. A trigger may close the lead when the remark is negative.
+      if (!save.timelineDone) {
+        final before = await _row(lead.id);
+        if (!resume || !await _callLogged(save)) {
+          await _log(before, 'call_logged', 'Call logged · $outcome · ${save.durationSec ?? 0}s · $text', required: true);
+        }
+        save.timelineDone = true;
+      }
+
+      // 3. The lead.
+      final fresh = await _row(lead.id);
+      final closedAs = closingOutcomes[outcome];
+      final contacted = contactedOutcomes.contains(outcome);
+      if (!save.leadDone) {
+        if (resume && _leadAlreadySaved(fresh, save)) {
+          save.finalStatus = fresh['status'] as String;
+        } else {
+          final status = fresh['status'] as String;
+          final closedByTrigger = terminalStatuses.contains(status);
+          var finalStatus = status;
+          if (closedAs != null) {
+            finalStatus = closedAs;
+          } else if (!closedByTrigger) {
+            if (outcome == 'Booking') finalStatus = 'Booking';
+            if (contacted && finalStatus == 'New') finalStatus = 'Contacted';
+          }
+          final terminal = terminalStatuses.contains(finalStatus);
+          final temp = terminal ? 'Cold' : classifyTemperature(text, outcome, finalStatus);
+          await _updateLead(lead.id, {
+            // The engagement trigger already counted this call (and its click).
+            // Like the web, one finished call counts once.
+            'call_attempts': lead.callAttempts + 1,
+            'last_action_at': _iso(now),
+            'remarks': text,
+            if (save.model != null) 'model_name': save.model,
+            if (save.paymentType != null) 'payment_type': save.paymentType,
+            if (save.temperature != null) 'interest_level': guardInterest(save.temperature!, text, outcome, finalStatus),
+            if (temp != null) 'temperature': temp,
+            if (finalStatus != status) 'status': finalStatus,
+            if (contacted && fresh['first_response_mins'] == null) 'first_response_mins': minutesSince(lead.createdAt, now),
+          });
+          save.finalStatus = finalStatus;
+        }
+        save.leadDone = true;
+      }
+
+      // 4. Follow-ups. Terminal leads: the database cancels them by itself.
+      if (!save.followupsDone) {
+        if (!terminalStatuses.contains(save.finalStatus ?? fresh['status'])) {
+          final pending = await _pendingRows(lead.id);
+          // On a retry, a follow-up this save already made is kept, not repeated.
+          final mine = [
+            for (final p in pending)
+              if (resume && _madeBy(p, save)) p['id'] as String
+          ];
+          final old = [
+            for (final p in pending)
+              if (!mine.contains(p['id'])) p['id'] as String
+          ];
+          // New one first: if the connection drops, the lead stays in the queue.
+          if (save.next != null) {
+            if (mine.isEmpty) {
+              await _insertFollowup(fresh, save.next!, source: 'call_outcome', notes: 'From call outcome: $outcome');
+            } else {
+              await _updateLead(lead.id, {
+                'next_followup': _iso(save.next!),
+                'next_follow_up_date': istDate(save.next!),
+                'next_follow_up_time': istTime(save.next!),
+              });
+            }
+          }
+          await _closeFollowups(old, completed: contacted);
+        }
+        save.followupsDone = true;
+      }
+    } on AppException catch (e) {
+      throw PartialCallSave(save, e.message);
+    } catch (e) {
+      throw PartialCallSave(save, 'The connection dropped.');
+    }
+  }
+
+  Future<bool> _callLogged(CallSave save) async {
+    final rows = await api(() => db
+        .from('lead_activity')
+        .select('text')
+        .eq('lead_id', save.lead.id)
+        .eq('kind', 'call_logged')
+        .eq('by_user_id', _me.id)
+        .gte('created_at', _iso(save.at.subtract(const Duration(minutes: 5))))
+        .limit(20));
+    return rows.any((r) => '${r['text']}'.endsWith(' · ${save.text}'));
+  }
+
+  static bool _leadAlreadySaved(Map<String, dynamic> row, CallSave save) {
+    final at = DateTime.tryParse('${row['last_action_at'] ?? ''}');
+    return row['remarks'] == save.text && at != null && at.difference(save.at).abs() < const Duration(seconds: 2);
+  }
+
+  bool _madeBy(Map<String, dynamic> p, CallSave save) {
+    final due = DateTime.tryParse('${p['due_at'] ?? ''}');
+    final made = DateTime.tryParse('${p['created_at'] ?? ''}');
+    return save.next != null &&
+        p['source'] == 'call_outcome' &&
+        p['created_by_user_id'] == _me.id &&
+        due != null &&
+        due.difference(save.next!).abs() < const Duration(seconds: 2) &&
+        made != null &&
+        made.isAfter(save.at.subtract(const Duration(minutes: 5)));
+  }
+
+  /// Newest first, with what is needed to recognise our own.
+  Future<List<Map<String, dynamic>>> _pendingRows(String leadId) => api(() => db
+      .from('lead_follow_ups')
+      .select('id, due_at, created_at, source, created_by_user_id')
+      .eq('lead_id', leadId)
+      .eq('status', 'pending')
+      .order('created_at', ascending: false));
 
   Future<void> _closeStaleAttempts(String leadId, String outcome) async {
     await api(() => db
@@ -579,8 +674,7 @@ class LeadRepository {
     String? bdm;
     if (assignee == null && !headTcQueue) {
       try {
-        bdm = await api(() async =>
-            await db.rpc('pick_lead_assignee', params: {'_branch_id': branchId, '_client_id': clientId}) as String?);
+        bdm = await api(() async => await db.rpc('pick_lead_assignee', params: {'_branch_id': branchId, '_client_id': clientId}) as String?);
       } on AppException {
         // Routing metadata only; the lead can still be saved.
       }
@@ -663,23 +757,15 @@ class LeadRepository {
   }
 
   Future<bool> _hasConnectedCall(String leadId) async {
-    final rows = await api(() => db
-        .from('call_attempts')
-        .select('id')
-        .eq('lead_id', leadId)
-        .inFilter('outcome', contactedOutcomes.toList())
-        .limit(1));
+    final rows =
+        await api(() => db.from('call_attempts').select('id').eq('lead_id', leadId).inFilter('outcome', contactedOutcomes.toList()).limit(1));
     return rows.isNotEmpty;
   }
 
   /// Newest first.
   Future<List<String>> _pendingFollowups(String leadId) async {
-    final pending = await api(() => db
-        .from('lead_follow_ups')
-        .select('id')
-        .eq('lead_id', leadId)
-        .eq('status', 'pending')
-        .order('created_at', ascending: false));
+    final pending =
+        await api(() => db.from('lead_follow_ups').select('id').eq('lead_id', leadId).eq('status', 'pending').order('created_at', ascending: false));
     return [for (final p in pending) p['id'] as String];
   }
 

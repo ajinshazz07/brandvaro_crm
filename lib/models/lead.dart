@@ -1,3 +1,4 @@
+import '../core/api.dart';
 import '../core/utils/lead_rules.dart';
 
 DateTime? _date(dynamic v) => v == null ? null : DateTime.tryParse(v as String);
@@ -188,14 +189,33 @@ class LeadOptions {
 
   /// Statuses a user can pick by hand (Sale Closed goes through Close Sale).
   static const manualStatuses = [
-    'Contacted', 'Follow-up', 'Hot', 'Warm', 'Cold',
-    'Test Drive Scheduled', 'Test Drive Completed', 'Booking',
-    'Lost', 'Not Interested', 'No Response', 'Invalid', 'Duplicate',
+    'Contacted',
+    'Follow-up',
+    'Hot',
+    'Warm',
+    'Cold',
+    'Test Drive Scheduled',
+    'Test Drive Completed',
+    'Booking',
+    'Lost',
+    'Not Interested',
+    'No Response',
+    'Invalid',
+    'Duplicate',
   ];
 
   static const callOutcomes = [
-    'Connected', 'Interested', 'Not Interested', 'Call Back Later', 'Not Answered', 'Busy',
-    'Switched Off', 'Wrong Number', 'Duplicate Lead', 'Booking', 'Sale Closed',
+    'Connected',
+    'Interested',
+    'Not Interested',
+    'Call Back Later',
+    'Not Answered',
+    'Busy',
+    'Switched Off',
+    'Wrong Number',
+    'Duplicate Lead',
+    'Booking',
+    'Sale Closed',
   ];
 
   /// Outcomes that need a follow-up date from the user.
@@ -205,17 +225,73 @@ class LeadOptions {
   static const outcomesWithDefaultRetry = {'Call Back Later', 'Not Answered', 'Busy', 'Switched Off'};
 
   static const closureReasons = [
-    'Vehicle Delivered', 'Booking Confirmed', 'Invoice Generated',
-    'Finance Approved & Delivered', 'Exchange Delivered', 'Direct Purchase Completed', 'Other',
+    'Vehicle Delivered',
+    'Booking Confirmed',
+    'Invoice Generated',
+    'Finance Approved & Delivered',
+    'Exchange Delivered',
+    'Direct Purchase Completed',
+    'Other',
   ];
 
   static const lostReasons = [
-    'Purchased Elsewhere', 'Price Too High', 'Finance Rejected', 'Changed Mind', 'Other',
+    'Purchased Elsewhere',
+    'Price Too High',
+    'Finance Rejected',
+    'Changed Mind',
+    'Other',
   ];
 
   static const temperatures = ['Hot', 'Warm', 'Cold'];
   static const paymentTypes = ['Loan', 'Ready Cash', 'Exchange', 'Finance + Exchange', 'Not Decided'];
   static const sources = [
-    'Walk-In', 'Phone Call', 'Referral', 'WhatsApp', 'Facebook', 'Instagram', 'Website', 'Other',
+    'Walk-In',
+    'Phone Call',
+    'Referral',
+    'WhatsApp',
+    'Facebook',
+    'Instagram',
+    'Website',
+    'Other',
   ];
+}
+
+/// A call save in progress. Step 1 (the call itself) is always saved first;
+/// the flags say which later steps are on the server.
+class CallSave {
+  final Lead lead;
+  final String outcome, text;
+  final DateTime? next;
+  final DateTime at;
+  final int? durationSec;
+  final String? model, paymentType, temperature;
+  bool timelineDone = false, leadDone = false, followupsDone = false;
+  String? finalStatus;
+
+  CallSave({
+    required this.lead,
+    required this.outcome,
+    required this.text,
+    required this.next,
+    required this.at,
+    this.durationSec,
+    this.model,
+    this.paymentType,
+    this.temperature,
+  });
+
+  bool get complete => timelineDone && leadDone && followupsDone;
+
+  /// What is still missing, in plain words.
+  List<String> get missing => [
+        if (!timelineDone) 'the timeline entry',
+        if (!leadDone) 'the lead status and remarks',
+        if (!followupsDone) next == null ? 'closing old follow-ups' : 'the next follow-up',
+      ];
+}
+
+/// The call was saved but a later step was not. [save] can be finished.
+class PartialCallSave extends AppException {
+  final CallSave save;
+  const PartialCallSave(this.save, String reason) : super(reason);
 }

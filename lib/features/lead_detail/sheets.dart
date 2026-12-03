@@ -46,9 +46,7 @@ class _SheetFrame extends StatelessWidget {
                   onPressed: busy ? null : onSave,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: busy
-                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Text(saveLabel),
+                    child: busy ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(saveLabel),
                   ),
                 ),
               ],
@@ -58,8 +56,7 @@ class _SheetFrame extends StatelessWidget {
       );
 }
 
-Widget _dropdown(String label, String? value, List<String> items, ValueChanged<String?> onChanged) =>
-    DropdownButtonFormField<String>(
+Widget _dropdown(String label, String? value, List<String> items, ValueChanged<String?> onChanged) => DropdownButtonFormField<String>(
       initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
@@ -75,7 +72,8 @@ Widget _text(TextEditingController c, String label, {int lines = 1, TextInputTyp
     );
 
 // ---------------------------------------------------------------------
-// Call outcome. ONE save → ONE server transaction.
+// Call outcome. Several requests: if one fails after the call itself is
+// saved, the sheet offers "Finish saving" (see LeadRepository.finishCall).
 // Pops `true` if the outcome was "Sale Closed" (open the closure form next).
 // ---------------------------------------------------------------------
 class CallOutcomeSheet extends StatefulWidget {
@@ -98,6 +96,9 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
   String? _error;
   bool _busy = false;
 
+  /// Set when the call was saved but a later step was not.
+  CallSave? _partial;
+
   @override
   void dispose() {
     _remarks.dispose();
@@ -106,7 +107,33 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
     super.dispose();
   }
 
+  static String partialMessage(CallSave s) => 'The call was saved, but not ${s.missing.join(' or ')}. Tap Finish saving to complete it. '
+      'Nothing is saved twice.';
+
+  Future<void> _finish() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repo.finishCall(_partial!);
+      if (mounted) Navigator.of(context).pop(false);
+    } on PartialCallSave catch (e) {
+      setState(() {
+        _busy = false;
+        _partial = e.save;
+        _error = partialMessage(e.save);
+      });
+    } on AppException catch (e) {
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
   Future<void> _save() async {
+    if (_partial != null) return _finish();
     if (_outcome == null) return setState(() => _error = 'Choose the call outcome');
     setState(() {
       _busy = true;
@@ -125,6 +152,12 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
         temperature: _temperature,
       );
       if (mounted) Navigator.of(context).pop(needsClosure);
+    } on PartialCallSave catch (e) {
+      setState(() {
+        _busy = false;
+        _partial = e.save;
+        _error = partialMessage(e.save);
+      });
     } on AppException catch (e) {
       setState(() {
         _busy = false;
@@ -138,27 +171,30 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
     final needsFollowup = LeadOptions.outcomesNeedingFollowup.contains(_outcome);
     final defaultRetry = LeadOptions.outcomesWithDefaultRetry.contains(_outcome);
     return _SheetFrame(
-      title: 'How did the call go?',
+      title: _partial == null ? 'How did the call go?' : 'Finish saving the call',
       error: _error,
       busy: _busy,
       onSave: _save,
-      children: [
-        _dropdown('Outcome *', _outcome, LeadOptions.callOutcomes, (v) => setState(() => _outcome = v)),
-        _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
-        FollowupField(
-          value: _followup,
-          onChanged: (v) => setState(() => _followup = v),
-          label: needsFollowup
-              ? 'Next follow-up *'
-              : defaultRetry
-                  ? 'Next follow-up (empty = tomorrow 10:00)'
-                  : 'Next follow-up',
-        ),
-        _dropdown('Interest', _temperature, LeadOptions.temperatures, (v) => setState(() => _temperature = v)),
-        _text(_model, 'Model'),
-        _dropdown('Payment', _payment, LeadOptions.paymentTypes, (v) => setState(() => _payment = v)),
-        _text(_duration, 'Duration in minutes (optional)', type: TextInputType.number),
-      ],
+      saveLabel: _partial == null ? 'Save' : 'Finish saving',
+      children: _partial != null
+          ? [Text('Outcome: ${_partial!.outcome}\nRemarks: ${_partial!.text}')]
+          : [
+              _dropdown('Outcome *', _outcome, LeadOptions.callOutcomes, (v) => setState(() => _outcome = v)),
+              _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
+              FollowupField(
+                value: _followup,
+                onChanged: (v) => setState(() => _followup = v),
+                label: needsFollowup
+                    ? 'Next follow-up *'
+                    : defaultRetry
+                        ? 'Next follow-up (empty = tomorrow 10:00)'
+                        : 'Next follow-up',
+              ),
+              _dropdown('Interest', _temperature, LeadOptions.temperatures, (v) => setState(() => _temperature = v)),
+              _text(_model, 'Model'),
+              _dropdown('Payment', _payment, LeadOptions.paymentTypes, (v) => setState(() => _payment = v)),
+              _text(_duration, 'Duration in minutes (optional)', type: TextInputType.number),
+            ],
     );
   }
 }
@@ -224,9 +260,8 @@ class _UpdateStatusSheetState extends State<UpdateStatusSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final statuses = widget.reopen
-        ? LeadOptions.manualStatuses.where((s) => !LeadOptions.endStatuses.contains(s)).toList()
-        : LeadOptions.manualStatuses;
+    final statuses =
+        widget.reopen ? LeadOptions.manualStatuses.where((s) => !LeadOptions.endStatuses.contains(s)).toList() : LeadOptions.manualStatuses;
     return _SheetFrame(
       title: widget.reopen ? 'Reopen lead' : 'Update status',
       error: _error,
@@ -234,8 +269,7 @@ class _UpdateStatusSheetState extends State<UpdateStatusSheet> {
       onSave: _save,
       children: [
         _dropdown('New status *', _status, statuses, (v) => setState(() => _status = v)),
-        if (_status == 'Lost')
-          _dropdown('Lost reason *', _lostReason, LeadOptions.lostReasons, (v) => setState(() => _lostReason = v)),
+        if (_status == 'Lost') _dropdown('Lost reason *', _lostReason, LeadOptions.lostReasons, (v) => setState(() => _lostReason = v)),
         if (_status != null && !LeadOptions.endStatuses.contains(_status))
           FollowupField(
             value: _followup,
@@ -397,8 +431,7 @@ class PickerSheet extends StatelessWidget {
               if (items.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(emptyText)),
               Flexible(
                 child: ListView(shrinkWrap: true, children: [
-                  for (final i in items)
-                    ListTile(title: Text(i.name), onTap: () => Navigator.of(context).pop(i.id)),
+                  for (final i in items) ListTile(title: Text(i.name), onTap: () => Navigator.of(context).pop(i.id)),
                 ]),
               ),
             ]);
@@ -458,8 +491,7 @@ class _AssignSheetState extends State<AssignSheet> {
     });
     try {
       final toQueue = _target == queue;
-      await widget.repo.assign(widget.lead.id, toQueue ? null : _target,
-          reason: widget.reasonNeeded ? reassignReason(_reason!, _note.text) : null);
+      await widget.repo.assign(widget.lead.id, toQueue ? null : _target, reason: widget.reasonNeeded ? reassignReason(_reason!, _note.text) : null);
       if (mounted) Navigator.of(context).pop(toQueue ? 'Lead sent to the common queue' : 'Lead assigned to ${person?.name ?? 'the telecaller'}');
     } on AppException catch (e) {
       if (mounted) {
@@ -492,16 +524,14 @@ class _AssignSheetState extends State<AssignSheet> {
               Text(snap.error is AppException ? (snap.error as AppException).message : 'Could not load the staff list.'),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
-                    onPressed: () => setState(() => _choices = widget.repo.assignChoices(widget.lead)), child: const Text('Retry')),
+                child: TextButton(onPressed: () => setState(() => _choices = widget.repo.assignChoices(widget.lead)), child: const Text('Retry')),
               ),
             ];
           } else {
             who = [
               if (staff.isEmpty) const Text('No other active telecallers in this branch.'),
               for (final s in staff) option(s.id, s.name, subtitle: s.offline ? 'Offline' : 'Telecaller', dim: s.offline),
-              if (widget.allowQueue && again)
-                option(queue, 'Common queue', subtitle: 'Nobody owns it; any telecaller can pick it'),
+              if (widget.allowQueue && again) option(queue, 'Common queue', subtitle: 'Nobody owns it; any telecaller can pick it'),
             ];
           }
           return _SheetFrame(
