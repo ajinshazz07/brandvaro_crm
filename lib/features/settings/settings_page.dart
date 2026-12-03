@@ -15,7 +15,18 @@ class SettingsPage extends StatefulWidget {
   final AppUser user;
   final ThemeController theme;
   final VoidCallback onSignOut;
-  const SettingsPage({super.key, required this.user, required this.theme, required this.onSignOut});
+  final String title;
+
+  /// Shown above the profile (the More tab puts its links here).
+  final List<Widget> top;
+  const SettingsPage({
+    super.key,
+    required this.user,
+    required this.theme,
+    required this.onSignOut,
+    this.title = 'Settings',
+    this.top = const [],
+  });
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -46,7 +57,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _save(NotificationPrefs next) async {
     final before = _prefs;
-    setState(() { _prefs = next; _saving = true; });
+    setState(() {
+      _prefs = next;
+      _saving = true;
+    });
     try {
       await _repo.savePrefs(next);
     } on AppException catch (e) {
@@ -79,17 +93,20 @@ class _SettingsPageState extends State<SettingsPage> {
     final k = context.colors;
     Widget head(String s) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-        child: Semantics(header: true, child: Text(s.toUpperCase(), style: TextStyle(color: k.muted, fontSize: 12, letterSpacing: 1.6, fontWeight: FontWeight.w600))));
+        child: Semantics(
+            header: true,
+            child: Text(s.toUpperCase(), style: TextStyle(color: k.muted, fontSize: 12, letterSpacing: 1.6, fontWeight: FontWeight.w600))));
     final p = _prefs;
-    Widget alert(String title, String sub, bool v, NotificationPrefs Function(bool) next) => SwitchListTile(
-        title: Text(title), subtitle: Text(sub), value: v, onChanged: p == null || _saving ? null : (x) => _save(next(x)));
+    Widget alert(String title, String sub, bool v, NotificationPrefs Function(bool) next) =>
+        SwitchListTile(title: Text(title), subtitle: Text(sub), value: v, onChanged: p == null || _saving ? null : (x) => _save(next(x)));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: Text(widget.title)),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            ...widget.top,
             ListTile(
               leading: CircleAvatar(backgroundColor: k.gold, child: const Icon(Icons.person, color: AppColors.onGold)),
               title: Text(u.name.isEmpty ? u.email : u.name),
@@ -161,7 +178,8 @@ class _SettingsPageState extends State<SettingsPage> {
             const ListTile(title: Text('Language'), subtitle: Text('English. More languages come later.')),
             const ListTile(title: Text('App version'), subtitle: Text(SupabaseConfig.appVersion)),
             const Divider(),
-            ListTile(leading: Icon(Icons.logout, color: k.dangerText), title: Text('Sign out', style: TextStyle(color: k.dangerText)), onTap: _signOut),
+            ListTile(
+                leading: Icon(Icons.logout, color: k.dangerText), title: Text('Sign out', style: TextStyle(color: k.dangerText)), onTap: _signOut),
           ]),
         ),
       ),

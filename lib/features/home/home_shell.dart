@@ -8,6 +8,7 @@ import '../../models/app_user.dart';
 import '../../repositories/auth_repository.dart';
 import '../../repositories/notification_repository.dart';
 import '../notifications/notifications_cubit.dart';
+import '../notifications/notifications_page.dart';
 import '../../repositories/settings_repository.dart';
 import '../auth/session_cubit.dart';
 import '../calendar/calendar_page.dart';
@@ -18,7 +19,7 @@ import '../settings/settings_page.dart';
 import '../work_queue/work_queue_page.dart';
 import '../workboard/workboard_page.dart';
 
-enum TabKind { home, leads, today, calendar, settings }
+enum TabKind { home, leads, today, notifications, more }
 
 class AppTab {
   final TabKind kind;
@@ -27,16 +28,15 @@ class AppTab {
   const AppTab(this.kind, this.label, this.icon);
 }
 
-/// Bottom tabs per role, following the web menu: viewers have no follow-up
-/// pages (the database shows them none).
+/// Bottom tabs, as the PDF's primary navigation: Dashboard, Leads,
+/// Today & Missed, Notifications, More. Viewers have no follow-up pages
+/// (the database shows them none); Calendar and Settings live under More.
 List<AppTab> tabsFor(AppUser u) => [
-      const AppTab(TabKind.home, 'Home', Icons.dashboard_outlined),
+      const AppTab(TabKind.home, 'Dashboard', Icons.dashboard_outlined),
       const AppTab(TabKind.leads, 'Leads', Icons.people_alt_outlined),
-      if (u.hasFollowUpPages) ...const [
-        AppTab(TabKind.today, 'Today', Icons.today_outlined),
-        AppTab(TabKind.calendar, 'Calendar', Icons.calendar_month_outlined),
-      ],
-      const AppTab(TabKind.settings, 'Settings', Icons.settings_outlined),
+      if (u.hasFollowUpPages) const AppTab(TabKind.today, 'Today & Missed', Icons.today_outlined),
+      const AppTab(TabKind.notifications, 'Notifications', Icons.notifications_none),
+      const AppTab(TabKind.more, 'More', Icons.menu),
     ];
 
 /// Bottom navigation; what each page shows depends on the role.
@@ -79,7 +79,7 @@ class _HomeShellState extends State<HomeShell> {
     final u = base.withScope(_scope.$1, _scope.$2);
     final tabs = tabsFor(u);
     final scopeKey = '${_scope.$1}|${_scope.$2}';
-    final settings = tabs.indexWhere((t) => t.kind == TabKind.settings);
+    final settings = tabs.indexWhere((t) => t.kind == TabKind.more);
     Widget page(TabKind k) => switch (k) {
           TabKind.home => u.isFieldStaff
               ? WorkboardPage(user: u)
@@ -101,15 +101,34 @@ class _HomeShellState extends State<HomeShell> {
               user: u,
               showAddButton: u.canAddLeads),
           TabKind.today => WorkQueuePage(key: ValueKey('today|$scopeKey'), user: u),
-          TabKind.calendar => CalendarPage(key: ValueKey('calendar|$scopeKey'), user: u),
-          TabKind.settings => SettingsPage(user: u, theme: context.read<ThemeController>(), onSignOut: context.read<SessionCubit>().signOut),
+          TabKind.notifications => Builder(
+              builder: (context) => NotificationsPage(user: base, onRead: context.read<UnreadCubit>().retry),
+            ),
+          TabKind.more => SettingsPage(
+              user: u,
+              title: 'More',
+              theme: context.read<ThemeController>(),
+              onSignOut: context.read<SessionCubit>().signOut,
+              top: [
+                if (u.hasFollowUpPages) ...[
+                  ListTile(
+                    leading: const Icon(Icons.calendar_month_outlined),
+                    title: const Text('Calendar'),
+                    subtitle: const Text('Follow-ups by day, week or month'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(user: u))),
+                  ),
+                  const Divider(height: 1),
+                ],
+              ],
+            ),
         };
 
     final shell = Scaffold(
       body: ValueListenableBuilder<bool>(
         valueListenable: connection,
         builder: (context, online, _) {
-          final strip = tabs[_tab].kind != TabKind.home && tabs[_tab].kind != TabKind.settings && (_scope.$1 != null || _scope.$2 != null);
+          final strip = const {TabKind.leads, TabKind.today}.contains(tabs[_tab].kind) && (_scope.$1 != null || _scope.$2 != null);
           final pages = IndexedStack(index: _tab, children: [
             for (var i = 0; i < tabs.length; i++)
               TickerMode(enabled: i == _tab, child: _opened.contains(i) ? page(tabs[i].kind) : const SizedBox.shrink()),
@@ -118,7 +137,10 @@ class _HomeShellState extends State<HomeShell> {
             if (!online) const OfflineBanner(),
             if (strip)
               ScopeStrip(
-                  label: _scopeLabel ?? 'Chosen dealership or branch', topInset: online, onChange: () => _open(0), onClear: () => _setScope(null, null)),
+                  label: _scopeLabel ?? 'Chosen dealership or branch',
+                  topInset: online,
+                  onChange: () => _open(0),
+                  onClear: () => _setScope(null, null)),
             // The banners already sit below the status bar.
             Expanded(child: online && !strip ? pages : MediaQuery.removePadding(context: context, removeTop: true, child: pages)),
           ]);
@@ -127,7 +149,14 @@ class _HomeShellState extends State<HomeShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: _open,
-        destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.icon), label: t.label)],
+        destinations: [
+          for (final t in tabs)
+            NavigationDestination(
+              icon: t.kind == TabKind.notifications ? const _UnreadIcon() : Icon(t.icon),
+              label: t.label,
+              tooltip: t.label,
+            ),
+        ],
       ),
     );
     final notes = context.read<NotificationRepository>();
@@ -185,6 +214,20 @@ class ScopeStrip extends StatelessWidget {
               IconButton(tooltip: 'Show all', onPressed: onClear, icon: const Icon(Icons.close, size: 20)),
             ]),
           ),
+        ),
+      );
+}
+
+/// The Notifications tab icon with the unread number (hidden when unknown).
+class _UnreadIcon extends StatelessWidget {
+  const _UnreadIcon();
+  @override
+  Widget build(BuildContext context) => BlocBuilder<UnreadCubit, int?>(
+        builder: (context, n) => Badge(
+          isLabelVisible: (n ?? 0) > 0,
+          label: Text(n != null && n > 99 ? '99+' : '$n'),
+          backgroundColor: context.colors.danger,
+          child: Icon((n ?? 0) > 0 ? Icons.notifications_active_outlined : Icons.notifications_none),
         ),
       );
 }

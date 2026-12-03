@@ -182,15 +182,15 @@ void main() {
     final h = t.ensureSemantics();
     auth.base = u(AppRole.superAdmin);
     await shell(t);
-    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Today')));
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Today & Missed')));
     await t.pumpAndSettle();
     expect(find.textContaining('Choose a dealership on the Home tab'), findsOneWidget);
-    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Home')));
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Dashboard')));
     await t.pumpAndSettle();
     await choose(t, 'Dealership', 'Beta');
     expect(auth.scope, ('c2', null));
     asked.clear();
-    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Today')));
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Today & Missed')));
     await t.pumpAndSettle();
     expect(find.textContaining('Choose a dealership'), findsNothing);
     expect(asked.firstWhere((x) => x.path.endsWith('/lead_follow_ups')).queryParametersAll['client_id'], ['in.("c2")']);
@@ -214,7 +214,7 @@ void main() {
     connection.value = false;
     await t.pump();
     expect(find.textContaining('No connection'), findsOneWidget);
-    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Settings')));
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('More')));
     await t.pumpAndSettle();
     expect(find.textContaining('No connection'), findsOneWidget);
     down = false;

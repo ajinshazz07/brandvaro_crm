@@ -5,6 +5,7 @@ import 'package:auto_lead_pro/features/calendar/calendar_page.dart';
 import 'package:auto_lead_pro/features/dashboard/dashboard_page.dart';
 import 'package:auto_lead_pro/features/home/home_shell.dart';
 import 'package:auto_lead_pro/features/leads/lead_list_page.dart';
+import 'package:auto_lead_pro/features/notifications/notifications_page.dart';
 import 'package:auto_lead_pro/features/settings/settings_page.dart';
 import 'package:auto_lead_pro/features/work_queue/work_queue_page.dart';
 import 'package:auto_lead_pro/features/workboard/workboard_page.dart';
@@ -48,14 +49,14 @@ void main() {
 
   // What each role gets. Change this table only together with the web menu.
   const expected = {
-    AppRole.superAdmin: (['Home', 'Leads', 'Today', 'Calendar', 'Settings'], 'Network Overview', true, false),
-    AppRole.bdm: (['Home', 'Leads', 'Today', 'Calendar', 'Settings'], 'BDM Console', true, false),
-    AppRole.owner: (['Home', 'Leads', 'Today', 'Calendar', 'Settings'], 'Dealership Dashboard', true, false),
-    AppRole.areaManager: (['Home', 'Leads', 'Today', 'Calendar', 'Settings'], 'Area Dashboard', false, false),
-    AppRole.manager: (['Home', 'Leads', 'Today', 'Calendar', 'Settings'], 'Branch Dashboard', true, true),
-    AppRole.headTelecaller: (['Home', 'Leads', 'Today', 'Calendar', 'Settings'], 'Workboard', true, true),
-    AppRole.telecaller: (['Home', 'Leads', 'Today', 'Calendar', 'Settings'], 'Workboard', true, true),
-    AppRole.viewer: (['Home', 'Leads', 'Settings'], 'Overview', false, false),
+    AppRole.superAdmin: (['Dashboard', 'Leads', 'Today & Missed', 'Notifications', 'More'], 'Network Overview', true, false),
+    AppRole.bdm: (['Dashboard', 'Leads', 'Today & Missed', 'Notifications', 'More'], 'BDM Console', true, false),
+    AppRole.owner: (['Dashboard', 'Leads', 'Today & Missed', 'Notifications', 'More'], 'Dealership Dashboard', true, false),
+    AppRole.areaManager: (['Dashboard', 'Leads', 'Today & Missed', 'Notifications', 'More'], 'Area Dashboard', false, false),
+    AppRole.manager: (['Dashboard', 'Leads', 'Today & Missed', 'Notifications', 'More'], 'Branch Dashboard', true, true),
+    AppRole.headTelecaller: (['Dashboard', 'Leads', 'Today & Missed', 'Notifications', 'More'], 'Workboard', true, true),
+    AppRole.telecaller: (['Dashboard', 'Leads', 'Today & Missed', 'Notifications', 'More'], 'Workboard', true, true),
+    AppRole.viewer: (['Dashboard', 'Leads', 'Notifications', 'More'], 'Overview', false, false),
   };
 
   group('every role', () {
@@ -132,7 +133,7 @@ void main() {
         final user = auth.me_;
         expect(find.byType(user.isFieldStaff ? WorkboardPage : DashboardPage), findsOneWidget);
         if (!user.isFieldStaff) expect(find.text(user.homeTitle), findsOneWidget);
-        final pages = {'Leads': LeadListPage, 'Today': WorkQueuePage, 'Calendar': CalendarPage, 'Settings': SettingsPage};
+        final pages = {'Leads': LeadListPage, 'Today & Missed': WorkQueuePage, 'Notifications': NotificationsPage, 'More': SettingsPage};
         for (final tab in tabsFor(user).skip(1)) {
           await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tab.label)));
           await t.pumpAndSettle();
@@ -171,4 +172,26 @@ void main() {
       expect(find.byType(SettingsPage), findsOneWidget);
     });
   });
+
+  for (final w in [280.0, 360.0, 412.0]) {
+    for (final sc in [1.0, 1.5, 2.0]) {
+      testWidgets('bottom menu fits ${w}x$sc', (t) async {
+        t.view.physicalSize = Size(w, 800);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final tabs = tabsFor(u(AppRole.manager));
+        await t.pumpWidget(MaterialApp(
+          theme: AppTheme.light(),
+          builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(sc)), child: child!),
+          home: Scaffold(
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: 2,
+              destinations: [for (final x in tabs) NavigationDestination(icon: Icon(x.icon), label: x.label, tooltip: x.label)],
+            ),
+          ),
+        ));
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
 }

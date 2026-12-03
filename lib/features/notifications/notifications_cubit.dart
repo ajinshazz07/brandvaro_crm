@@ -31,7 +31,9 @@ class NotificationsCubit extends Cubit<NotificationsState> {
   final NotificationRepository _repo;
   final AppUser _me;
   int _version = 0;
-  NotificationsCubit(this._repo, this._me) : super(const NotificationsState());
+  /// Told after something was marked read (the bell or tab badge refreshes).
+  final VoidCallback? onRead;
+  NotificationsCubit(this._repo, this._me, {this.onRead}) : super(const NotificationsState());
 
   Future<void> load({bool silent = false}) async {
     final v = ++_version;
@@ -83,6 +85,7 @@ class NotificationsCubit extends Cubit<NotificationsState> {
     final now = DateTime.now().toUtc();
     if (isClosed) return;
     emit(state.copy(items: Loaded([for (final n in state.all) ids.contains(n.id) ? n.opened(now) : n])));
+    onRead?.call();
   }
 }
 

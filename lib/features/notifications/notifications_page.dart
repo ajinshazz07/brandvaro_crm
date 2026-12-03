@@ -40,11 +40,12 @@ class NotificationBell extends StatelessWidget {
 
 class NotificationsPage extends StatelessWidget {
   final AppUser user;
-  const NotificationsPage({super.key, required this.user});
+  final VoidCallback? onRead;
+  const NotificationsPage({super.key, required this.user, this.onRead});
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-        create: (_) => NotificationsCubit(context.read<NotificationRepository>(), user)..load(),
+        create: (_) => NotificationsCubit(context.read<NotificationRepository>(), user, onRead: onRead)..load(),
         child: NotificationsView(user: user),
       );
 }
