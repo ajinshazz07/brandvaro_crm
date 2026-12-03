@@ -11,6 +11,8 @@ import '../../repositories/lead_repository.dart';
 import '../add_lead/add_lead_page.dart';
 import '../lead_detail/lead_detail_page.dart';
 import '../leads/lead_list_page.dart';
+import '../notifications/notifications_cubit.dart';
+import '../notifications/notifications_page.dart';
 import '../settings/availability_widgets.dart';
 import 'dashboard_cubit.dart';
 import 'widgets/kit.dart';
@@ -253,6 +255,8 @@ class DashboardView extends StatelessWidget {
   }
 
   Widget _bar(BuildContext context) {
+    // The bell needs the shell's unread counter (absent in layout tests).
+    final showBell = _has<UnreadCubit>(context);
     final initials = user.name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2).map((w) => w.characters.first.toUpperCase()).join();
     return Row(children: [
       ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.asset('assets/images/logo.png', width: 38, height: 38, excludeFromSemantics: true)),
@@ -264,6 +268,7 @@ class DashboardView extends StatelessWidget {
         ]),
       ),
       if (user.canSetAvailability) const AvailabilityChip(),
+      if (showBell) NotificationBell(user: user),
       IconButton(
         tooltip: 'Profile and settings',
         onPressed: onOpenSettings,
@@ -386,4 +391,13 @@ class _PollerState extends State<_Poller> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+bool _has<T extends Object>(BuildContext context) {
+  try {
+    context.read<T>();
+    return true;
+  } catch (_) {
+    return false;
+  }
 }

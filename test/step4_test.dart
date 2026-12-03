@@ -10,6 +10,7 @@ import 'package:auto_lead_pro/features/home/home_shell.dart';
 import 'package:auto_lead_pro/models/app_user.dart';
 import 'package:auto_lead_pro/repositories/auth_repository.dart';
 import 'package:auto_lead_pro/repositories/dashboard_repository.dart';
+import 'package:auto_lead_pro/repositories/notification_repository.dart';
 import 'package:auto_lead_pro/repositories/lead_repository.dart';
 import 'package:auto_lead_pro/repositories/settings_repository.dart';
 import 'package:flutter/material.dart';
@@ -128,6 +129,7 @@ void main() {
         RepositoryProvider<AuthRepository>.value(value: auth),
         RepositoryProvider(create: (_) => LeadRepository(auth)),
         RepositoryProvider(create: (_) => DashboardRepository()),
+        RepositoryProvider(create: (_) => NotificationRepository()),
         RepositoryProvider(create: (_) => SettingsRepository(auth)),
         RepositoryProvider.value(value: ThemeController(ThemeMode.dark)),
       ],

@@ -6,6 +6,8 @@ import '../../core/api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/app_user.dart';
 import '../../repositories/auth_repository.dart';
+import '../../repositories/notification_repository.dart';
+import '../notifications/notifications_cubit.dart';
 import '../../repositories/settings_repository.dart';
 import '../auth/session_cubit.dart';
 import '../calendar/calendar_page.dart';
@@ -128,7 +130,11 @@ class _HomeShellState extends State<HomeShell> {
         destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.icon), label: t.label)],
       ),
     );
-    return BlocProvider(create: (_) => AvailabilityCubit(context.read<SettingsRepository>())..load(), child: shell);
+    final notes = context.read<NotificationRepository>();
+    return MultiBlocProvider(providers: [
+      BlocProvider(create: (_) => AvailabilityCubit(context.read<SettingsRepository>())..load()),
+      BlocProvider(create: (_) => UnreadCubit(() => notes.unreadCount(base))..refresh()),
+    ], child: shell);
   }
 }
 

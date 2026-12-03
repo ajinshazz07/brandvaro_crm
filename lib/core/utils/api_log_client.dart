@@ -26,7 +26,7 @@ class ApiLogClient extends http.BaseClient {
   /// Customer or staff details.
   static const _personalKeys = {
     'name', 'full_name', 'first_name', 'last_name', 'customer_name', 'staff_name', 'manager_name', 'display_name',
-    'phone', 'phone_number', 'mobile', 'email', 'address', 'city', 'remarks', 'final_remark', 'text', 'description',
+    'phone', 'phone_number', 'mobile', 'email', 'address', 'city', 'remarks', 'final_remark', 'text', 'description', 'title', 'body',
     'notes', 'note', 'p_search', 'raw_payload', 'lead_source_metadata', 'user_metadata', 'identities', 'identity_data', 'payload',
   };
 

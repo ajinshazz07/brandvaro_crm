@@ -13,6 +13,7 @@ import 'features/auth/session_cubit.dart';
 import 'features/home/home_shell.dart';
 import 'repositories/auth_repository.dart';
 import 'repositories/dashboard_repository.dart';
+import 'repositories/notification_repository.dart';
 import 'repositories/lead_repository.dart';
 import 'repositories/settings_repository.dart';
 
@@ -34,6 +35,7 @@ Widget buildApp(AuthRepository auth, ThemeController theme) => MultiRepositoryPr
         RepositoryProvider.value(value: auth),
         RepositoryProvider(create: (_) => LeadRepository(auth)),
         RepositoryProvider(create: (_) => DashboardRepository()),
+        RepositoryProvider(create: (_) => NotificationRepository()),
         RepositoryProvider(create: (_) => SettingsRepository(auth)),
         RepositoryProvider.value(value: theme),
       ],
