@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../core/theme/theme_controller.dart';
 import '../../models/app_user.dart';
+import '../../repositories/settings_repository.dart';
+import '../auth/session_cubit.dart';
 import '../calendar/calendar_page.dart';
 import '../dashboard/dashboard_page.dart';
 import '../leads/lead_list_page.dart';
+import '../settings/availability_cubit.dart';
 import '../settings/settings_page.dart';
 import '../work_queue/work_queue_page.dart';
 import '../workboard/workboard_page.dart';
@@ -45,10 +50,10 @@ class _HomeShellState extends State<HomeShell> {
       ),
       WorkQueuePage(user: u),
       CalendarPage(user: u),
-      SettingsPage(user: u),
+      SettingsPage(user: u, theme: context.read<ThemeController>(), onSignOut: context.read<SessionCubit>().signOut),
     ];
 
-    return Scaffold(
+    final shell = Scaffold(
       body: IndexedStack(index: _tab, children: [
         for (var i = 0; i < pages.length; i++)
           TickerMode(enabled: i == _tab, child: _opened.contains(i) ? pages[i] : const SizedBox.shrink()),
@@ -65,5 +70,6 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
     );
+    return BlocProvider(create: (_) => AvailabilityCubit(context.read<SettingsRepository>())..load(), child: shell);
   }
 }

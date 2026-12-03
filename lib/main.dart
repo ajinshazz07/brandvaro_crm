@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config/supabase_config.dart';
 import 'core/storage/secure_session_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_controller.dart';
 import 'core/utils/api_log_client.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/session_cubit.dart';
@@ -13,6 +14,7 @@ import 'features/home/home_shell.dart';
 import 'repositories/auth_repository.dart';
 import 'repositories/dashboard_repository.dart';
 import 'repositories/lead_repository.dart';
+import 'repositories/settings_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,21 +25,23 @@ Future<void> main() async {
     return;
   }
 
-  final auth = AuthRepository();
-  runApp(
-    MultiRepositoryProvider(
+  runApp(buildApp(AuthRepository(), await ThemeController.load()));
+}
+
+/// Everything the app needs, in one tree. Tests start the app through this.
+Widget buildApp(AuthRepository auth, ThemeController theme) => MultiRepositoryProvider(
       providers: [
         RepositoryProvider.value(value: auth),
         RepositoryProvider(create: (_) => LeadRepository(auth)),
         RepositoryProvider(create: (_) => DashboardRepository()),
+        RepositoryProvider(create: (_) => SettingsRepository(auth)),
+        RepositoryProvider.value(value: theme),
       ],
       child: BlocProvider(
         create: (_) => SessionCubit(auth)..start(),
         child: const App(),
       ),
-    ),
-  );
-}
+    );
 
 /// Initialises Supabase once. Returns a message when the app cannot start.
 Future<String?> _startSupabase() async {
@@ -81,21 +85,25 @@ class App extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Auto Lead Pro',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      home: BlocBuilder<SessionCubit, SessionState>(
-        builder: (context, state) => switch (state) {
-          SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
-          SignedOut() => const LoginPage(),
-          SignedIn(:final user) => HomeShell(user: user),
-          NoRole() => const _Message(
-              text: 'Your account has no role yet.\nAsk your manager or Brandvaro support to set it up.',
-            ),
-          SessionError(:final message) => _Message(text: message, showRetry: true),
-        },
+    return ValueListenableBuilder(
+      valueListenable: context.read<ThemeController>().mode,
+      builder: (context, mode, _) => MaterialApp(
+        themeMode: mode,
+        title: 'Auto Lead Pro',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        home: BlocBuilder<SessionCubit, SessionState>(
+          builder: (context, state) => switch (state) {
+            SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
+            SignedOut() => const LoginPage(),
+            SignedIn(:final user) => HomeShell(user: user),
+            NoRole() => const _Message(
+                text: 'Your account has no role yet.\nAsk your manager or Brandvaro support to set it up.',
+              ),
+            SessionError(:final message) => _Message(text: message, showRetry: true),
+          },
+        ),
       ),
     );
   }

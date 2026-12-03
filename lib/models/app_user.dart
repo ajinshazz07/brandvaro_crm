@@ -62,6 +62,9 @@ class AppUser {
   bool get isFieldStaff => isTelecaller || isHeadTelecaller;
   bool get isViewer => topRole == AppRole.viewer;
 
+  /// Same roles as the web's Online/Offline switch.
+  bool get canSetAvailability => const {AppRole.telecaller, AppRole.headTelecaller, AppRole.manager}.contains(topRole);
+
   /// Roles the web lets work or reassign any lead they can see.
   bool get isLeadManager => const {AppRole.superAdmin, AppRole.owner, AppRole.manager}.contains(topRole);
 }

@@ -34,6 +34,9 @@ const _serverMessages = {
   'head_tc_assignment_required': 'Head Telecaller must qualify and assign this lead.',
   'head_tc_call_required': 'Call or WhatsApp the customer before assigning staff.',
   'head_tc_remark_required': 'Add the first remark before assigning staff.',
+  'invalid_until': 'Back-at time must be in the future and within 14 days.',
+  'invalid_reason': 'Choose a reason.',
+  'role_not_eligible': 'Online status is not available for your role.',
   'no_active_telecallers': 'No active telecallers available in this branch.',
 };
 

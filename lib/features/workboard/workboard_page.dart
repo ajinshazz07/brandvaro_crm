@@ -6,6 +6,7 @@ import '../../core/widgets.dart';
 import '../../models/app_user.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
+import '../settings/availability_widgets.dart';
 import 'workboard_cubit.dart';
 
 /// A tile = a metric name on the server + a label.
@@ -74,7 +75,10 @@ class WorkboardPage extends StatelessWidget {
         }
 
         return Scaffold(
-          appBar: AppBar(title: Text('Hi, ${user.name.split(' ').first}')),
+          appBar: AppBar(
+            title: Text('Hi, ${user.name.split(' ').first}'),
+            actions: [if (user.canSetAvailability) const AvailabilityChip(), const SizedBox(width: 8)],
+          ),
           body: BlocBuilder<WorkboardCubit, LoadState<Map<String, int>>>(
             builder: (context, state) => AsyncBody(
               state: state,

@@ -11,6 +11,7 @@ import '../../repositories/lead_repository.dart';
 import '../add_lead/add_lead_page.dart';
 import '../lead_detail/lead_detail_page.dart';
 import '../leads/lead_list_page.dart';
+import '../settings/availability_widgets.dart';
 import 'dashboard_cubit.dart';
 import 'widgets/kit.dart';
 import 'widgets/sections.dart';
@@ -221,6 +222,7 @@ class DashboardView extends StatelessWidget {
           Text('COMMAND CENTER', style: Ds.section(context), maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
       ),
+      if (user.canSetAvailability) const AvailabilityChip(),
       IconButton(
         tooltip: 'Profile and settings',
         onPressed: onOpenSettings,
