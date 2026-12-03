@@ -46,12 +46,9 @@ http.Response j(Object? o, http.Request r, [int code = 200]) =>
 Object? handle(http.Request r) {
   final p = r.url.path, m = r.method;
   if (p.endsWith('/acquire_call_lock')) return {'ok': true, 'attempt_id': 'A'};
-  if (p.endsWith('/call_attempts'))
-    return m == 'PATCH' && r.url.query.contains('id=eq.A')
-        ? [
-            {'id': 'A'}
-          ]
-        : [];
+  if (p.endsWith('/call_attempts')) {
+    return m == 'PATCH' && r.url.query.contains('id=eq.A') ? [{'id': 'A'}] : [];
+  }
   if (p.endsWith('/leads')) {
     if (m == 'PATCH') {
       lead.addAll(Map<String, dynamic>.from(jsonDecode(r.body) as Map));
