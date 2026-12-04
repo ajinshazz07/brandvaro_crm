@@ -76,16 +76,18 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
   @override
   Future<void> onLeadSaved() => _cubit.load(silent: true);
 
-  /// Runs an action, shows the server's message on failure, reloads on success.
+  /// Runs an action, shows the server's message on failure, and reloads
+  /// either way: a refusal (say, someone else picked the lead first) means
+  /// what is on screen is out of date.
   Future<void> _run(Future<void> Function() action, {String? success}) async {
     setState(() => _busy = true);
     try {
       await action();
       if (success != null && mounted) showSnack(context, success);
-      await _cubit.load(silent: true);
     } on AppException catch (e) {
       if (mounted) showSnack(context, e.message);
     } finally {
+      if (mounted) await _cubit.load(silent: true);
       if (mounted) setState(() => _busy = false);
     }
   }

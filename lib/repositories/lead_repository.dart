@@ -27,6 +27,11 @@ class LeadRepository {
   static const _calendarLimit = 900; // the server returns at most 1000 rows
 
   AppUser get _me => _auth.me;
+
+  /// The call attempt opened by the Call button, per lead. The outcome is
+  /// saved to this same attempt (as on the web), so another person's lock,
+  /// taken after ours expired mid-call, cannot block saving a finished call.
+  final _openAttempts = <String, String>{};
   String _iso(DateTime d) => d.toUtc().toIso8601String();
 
   // ---------------- Reads ----------------
@@ -284,7 +289,7 @@ class LeadRepository {
     final row = await _row(leadId);
     final phone = row['phone'] as String? ?? '';
     if (phone.isEmpty) throw const AppException('This lead has no phone number.');
-    await _acquireLock(leadId);
+    _openAttempts[leadId] = await _acquireLock(leadId);
     await _log(row, 'call_clicked', 'Call button tapped → $phone');
     await _markHeadTcContact(row);
     return phone;
@@ -348,25 +353,33 @@ class LeadRepository {
       }
     }
 
-    // 1. The attempt itself.
-    final attemptId = await _acquireLock(lead.id);
+    // 1. The attempt itself: the one the Call button opened, if it is still
+    // open; otherwise (no Call tap, or it was closed meanwhile) a new one.
     final modelName = _orNull(model);
-    final saved = await api(() => db
-        .from('call_attempts')
-        .update({
-          'outcome': outcome,
-          'remarks': text,
-          'next_followup_at': next == null ? null : _iso(next),
-          'duration_sec': durationSec,
-          'model_name': modelName,
-          'payment_type': paymentType,
-          'interest_level': temperature,
-          'submitted_at': _iso(now),
-          'locked_until': null,
-        })
-        .eq('id', attemptId)
-        .select('id'));
-    if (saved.isEmpty) throw const AppException('The call could not be saved. Please try again.');
+    final attempt = {
+      'outcome': outcome,
+      'remarks': text,
+      'next_followup_at': next == null ? null : _iso(next),
+      'duration_sec': durationSec,
+      'model_name': modelName,
+      'payment_type': paymentType,
+      'interest_level': temperature,
+      'submitted_at': _iso(now),
+      'locked_until': null,
+    };
+    Future<bool> submit(String id) async => (await api(() => db
+            .from('call_attempts')
+            .update(attempt)
+            .eq('id', id)
+            .eq('staff_id', _me.id)
+            .isFilter('submitted_at', null)
+            .select('id')))
+        .isNotEmpty;
+    final opened = _openAttempts[lead.id];
+    if (!(opened != null && await submit(opened)) && !await submit(await _acquireLock(lead.id))) {
+      throw const AppException('The call could not be saved. Please try again.');
+    }
+    _openAttempts.remove(lead.id);
     await _closeStaleAttempts(lead.id, outcome);
 
     // Steps 2-4 can fail half way: the caller can finish them with [finishCall].

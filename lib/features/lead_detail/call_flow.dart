@@ -47,6 +47,8 @@ mixin CallFlow<T extends StatefulWidget> on State<T> implements WidgetsBindingOb
       }
     } on AppException catch (e) {
       if (mounted) showSnack(context, e.message);
+      // Refused (lead taken, someone else calling): show the current state.
+      if (mounted) await onLeadSaved();
     } finally {
       if (mounted) setState(() => callBusy = false);
     }
