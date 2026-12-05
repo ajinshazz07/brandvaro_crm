@@ -8,6 +8,7 @@ import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
 import '../settings/availability_widgets.dart';
 import 'workboard_cubit.dart';
+import '../../core/i18n/app_language.dart';
 
 /// A tile = a metric name on the server + a label.
 /// Tapping a tile opens the list for the SAME metric, so numbers always match.
@@ -112,7 +113,7 @@ class WorkboardPage extends StatelessWidget {
                       childAspectRatio: 1.5,
                       children: [
                         for (final t in tiles)
-                          _TileCard(tile: t, count: counts[t.metric] ?? 0, onTap: () => open(t.metric, t.label)),
+                          _TileCard(tile: t, count: counts[t.metric] ?? 0, onTap: () => open(t.metric, tr(t.label))),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -150,7 +151,7 @@ class _TileCard extends StatelessWidget {
               children: [
                 Icon(tile.icon, color: Theme.of(context).colorScheme.primary),
                 Text('$count', style: Theme.of(context).textTheme.headlineMedium),
-                Text(tile.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(tr(tile.label), maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
           ),

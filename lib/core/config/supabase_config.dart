@@ -16,7 +16,6 @@ class SupabaseConfig {
     defaultValue: 'https://app.brandvaro.com/reset-password',
   );
 
-  static const appVersion = '1.0.0';
 
   /// Null when the settings are usable, otherwise what is wrong.
   static String? problem({String url = SupabaseConfig.url, String key = SupabaseConfig.publishableKey}) {

@@ -16,6 +16,7 @@ import '../settings/availability_widgets.dart';
 import 'dashboard_cubit.dart';
 import 'widgets/kit.dart';
 import 'widgets/sections.dart';
+import '../../core/i18n/app_language.dart';
 
 class DashboardPage extends StatelessWidget {
   final AppUser user; // narrowed to the chosen dealership, not the branch
@@ -193,7 +194,7 @@ class DashboardView extends StatelessWidget {
       _bar(context),
       const SizedBox(height: 16),
       if (s.title.isNotEmpty) Text(s.title.toUpperCase(), style: Ds.section(context, k.goldText)),
-      Semantics(header: true, child: Text(user.homeTitle, style: Ds.title(context))),
+      Semantics(header: true, child: Text(tr(user.homeTitle), style: Ds.title(context))),
       const SizedBox(height: 16),
       if (user.canPickClient && onClient != null) ...[
         _choice(context, 'Dealership', user.selectedClientId, s.clients.data ?? const [],

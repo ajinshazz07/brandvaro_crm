@@ -287,6 +287,7 @@ void main() {
       ),
     ));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Sign out'), 300);
     await t.tap(find.text('Sign out'));
     await t.pumpAndSettle();
     expect(out, 0);

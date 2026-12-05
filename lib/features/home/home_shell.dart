@@ -18,6 +18,7 @@ import '../settings/availability_cubit.dart';
 import '../settings/settings_page.dart';
 import '../work_queue/work_queue_page.dart';
 import '../workboard/workboard_page.dart';
+import '../../core/i18n/app_language.dart';
 
 enum TabKind { home, leads, today, notifications, more }
 
@@ -52,6 +53,12 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   late (String?, String?) _scope = context.read<AuthRepository>().scope;
   String? _scopeLabel;
+
+  @override
+  void initState() {
+    super.initState();
+    AppLanguage.loadFor(widget.user.id); // this person's choice on this phone
+  }
 
   /// Every page follows the chosen dealership and branch, like the web.
   Future<void> _setScope(String? clientId, String? branchId) async {
@@ -106,14 +113,14 @@ class _HomeShellState extends State<HomeShell> {
             ),
           TabKind.more => SettingsPage(
               user: u,
-              title: 'More',
+              title: tr('More'),
               theme: context.read<ThemeController>(),
               onSignOut: context.read<SessionCubit>().signOut,
               top: [
                 if (u.hasFollowUpPages) ...[
                   ListTile(
                     leading: const Icon(Icons.calendar_month_outlined),
-                    title: const Text('Calendar'),
+                    title: Text(tr('Calendar')),
                     subtitle: const Text('Follow-ups by day, week or month'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(user: u))),
@@ -153,8 +160,8 @@ class _HomeShellState extends State<HomeShell> {
           for (final t in tabs)
             NavigationDestination(
               icon: t.kind == TabKind.notifications ? const _UnreadIcon() : Icon(t.icon),
-              label: t.label,
-              tooltip: t.label,
+              label: tr(t.label),
+              tooltip: tr(t.label),
             ),
         ],
       ),

@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config/supabase_config.dart';
+import 'core/i18n/app_language.dart';
 import 'core/storage/secure_session_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
@@ -26,6 +28,7 @@ Future<void> main() async {
     return;
   }
 
+  await AppLanguage.loadDevice();
   runApp(buildApp(AuthRepository(), await ThemeController.load()));
 }
 
@@ -88,9 +91,16 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder(
+      valueListenable: AppLanguage.code,
+      builder: (context, lang, _) => ValueListenableBuilder(
       valueListenable: context.read<ThemeController>().mode,
       builder: (context, mode, _) => MaterialApp(
         themeMode: mode,
+        // Arabic turns the layout right-to-left; Flutter's own buttons and
+        // date pickers follow the chosen language.
+        locale: Locale(lang),
+        supportedLocales: [for (final o in AppLanguage.options) Locale(o.code)],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         title: 'Brandvaro',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
@@ -106,6 +116,7 @@ class App extends StatelessWidget {
             SessionError(:final message) => _Message(text: message, showRetry: true),
           },
         ),
+      ),
       ),
     );
   }

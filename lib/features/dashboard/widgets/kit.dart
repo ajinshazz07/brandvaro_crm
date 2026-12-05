@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/i18n/app_language.dart';
 
 String fmt(int n) => NumberFormat.decimalPattern('en_IN').format(n);
 
@@ -179,7 +180,7 @@ class KpiTile extends StatelessWidget {
         Positioned.fill(
           child: Panel(
             onTap: onTap,
-            semantics: '$label: ${loading ? 'loading' : value ?? 'not available'}',
+            semantics: '${tr(label)}: ${loading ? 'loading' : value ?? 'not available'}',
             child: const SizedBox.expand(),
           ),
         ),
@@ -193,7 +194,7 @@ class KpiTile extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: IgnorePointer(child: ExcludeSemantics(child: Text(label.toUpperCase(), style: Ds.label(context))))),
+                  Expanded(child: IgnorePointer(child: ExcludeSemantics(child: Text(tr(label).toUpperCase(), style: Ds.label(context))))),
                   if (help != null)
                     Tooltip(
                       message: help!,

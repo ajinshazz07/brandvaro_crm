@@ -12,6 +12,7 @@ import '../add_lead/add_lead_page.dart';
 import '../lead_detail/lead_detail_page.dart';
 import 'filter_sheet.dart';
 import 'lead_list_cubit.dart';
+import '../../core/i18n/app_language.dart';
 
 class LeadListPage extends StatelessWidget {
   final String metric;
@@ -98,7 +99,7 @@ class _LeadListViewState extends State<_LeadListView> {
   Widget build(BuildContext context) {
     final cubit = context.read<LeadListCubit>();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: Text(tr(widget.title))),
       floatingActionButton: widget.showAddButton
           ? FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('Add lead'))
           : null,
@@ -256,10 +257,10 @@ class StatusChip extends StatelessWidget {
               color: _color().withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Text(status, style: TextStyle(color: _color(), fontSize: 12, fontWeight: FontWeight.w600)),
+            child: Text(tr(status), style: TextStyle(color: _color(), fontSize: 12, fontWeight: FontWeight.w600)),
           ),
           if (temperature != null)
-            Text(temperature!, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+            Text(tr(temperature!), style: const TextStyle(fontSize: 11, color: Colors.grey)),
         ],
       );
 }

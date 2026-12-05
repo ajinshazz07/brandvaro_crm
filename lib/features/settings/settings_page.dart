@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/api.dart';
-import '../../core/config/supabase_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../models/app_user.dart';
@@ -10,6 +9,8 @@ import '../../models/settings.dart';
 import '../../repositories/settings_repository.dart';
 import 'availability_cubit.dart';
 import 'availability_widgets.dart';
+import 'device_health.dart';
+import '../../core/i18n/app_language.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppUser user;
@@ -19,6 +20,9 @@ class SettingsPage extends StatefulWidget {
 
   /// Shown above the profile (the More tab puts its links here).
   final List<Widget> top;
+
+  /// Checks what this phone can do; tests pass a fake.
+  final DeviceHealthChecker? device;
   const SettingsPage({
     super.key,
     required this.user,
@@ -26,14 +30,17 @@ class SettingsPage extends StatefulWidget {
     required this.onSignOut,
     this.title = 'Settings',
     this.top = const [],
+    this.device,
   });
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver {
   NotificationPrefs? _prefs;
+  DeviceHealth? _health;
+  late final _checker = widget.device ?? DeviceHealthChecker();
   String? _prefsError;
   bool _saving = false;
 
@@ -43,6 +50,44 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _loadPrefs();
+    _checkDevice();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Checked again on return, e.g. after installing WhatsApp.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkDevice();
+  }
+
+  Future<void> _checkDevice() async {
+    final h = await _checker.check();
+    if (mounted) setState(() => _health = h);
+  }
+
+  Future<void> _chooseLanguage() async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: Text(tr('Language')),
+        children: [
+          for (final o in AppLanguage.options)
+            ListTile(
+              leading: Icon(o.code == AppLanguage.code.value ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+              title: Text(o.display),
+              subtitle: o.beta ? const Text('Partly translated') : null,
+              onTap: () => Navigator.pop(c, o.code),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null) await AppLanguage.set(chosen, userId: widget.user.id);
   }
 
   Future<void> _loadPrefs() async {
@@ -101,7 +146,7 @@ class _SettingsPageState extends State<SettingsPage> {
         SwitchListTile(title: Text(title), subtitle: Text(sub), value: v, onChanged: p == null || _saving ? null : (x) => _save(next(x)));
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: Text(tr(widget.title))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -174,9 +219,18 @@ class _SettingsPageState extends State<SettingsPage> {
                 ]),
               ),
             ],
-            head('About'),
-            const ListTile(title: Text('Language'), subtitle: Text('English. More languages come later.')),
-            const ListTile(title: Text('App version'), subtitle: Text(SupabaseConfig.appVersion)),
+            head('Language'),
+            ListTile(
+              leading: const Icon(Icons.translate),
+              title: Text(tr('Language')),
+              subtitle: Text('${AppLanguage.current.display}\n'
+                  'Same languages as the web app. Text without a translation stays in English.'),
+              isThreeLine: true,
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _chooseLanguage,
+            ),
+            head('This phone'),
+            ..._deviceRows(_health),
             const Divider(),
             ListTile(
                 leading: Icon(Icons.logout, color: k.dangerText), title: Text('Sign out', style: TextStyle(color: k.dangerText)), onTap: _signOut),
@@ -184,5 +238,28 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+  }
+
+  List<Widget> _deviceRows(DeviceHealth? h) {
+    final k = context.colors;
+    Widget row(IconData icon, String title, bool? ok, String good, String bad) => ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: Text(h == null ? 'Checking…' : (ok == null ? 'Could not check' : (ok ? good : bad))),
+          trailing: h == null || ok == null
+              ? null
+              : Icon(ok ? Icons.check_circle : Icons.error_outline, color: ok ? k.success : k.warningText),
+        );
+    return [
+      row(Icons.call, 'Phone calls', h?.calls, 'Ready. Call opens the phone app.',
+          'No phone app found. Calls cannot be started from this device.'),
+      row(Icons.chat, 'WhatsApp', h?.whatsApp, 'Installed.', 'Not installed. WhatsApp buttons open WhatsApp on the web instead.'),
+      const ListTile(
+        leading: Icon(Icons.notifications_off_outlined),
+        title: Text('Phone notifications'),
+        subtitle: Text('Not used yet. They come in a later update; until then, alerts follow your web app settings.'),
+      ),
+      ListTile(leading: const Icon(Icons.info_outline), title: const Text('App version'), subtitle: Text(h?.version ?? 'Checking…')),
+    ];
   }
 }

@@ -1,0 +1,7 @@
+{
+"WhatsApp enquiries with no reply.": "{{count}} WhatsApp enquiries with no reply.",
+"hot leads pending follow-up — push to top performers.": "{{count}} hot leads pending follow-up — push to top performers.",
+"leads not yet contacted — assign immediately.": "{{count}} leads not yet contacted — assign immediately.",
+"missed calls — call back within 30 min.": "{{count}} missed calls — call back within 30 min.",
+"telecaller.queueSummary": "You have {{newToday}} new leads today, {{unassigned}} unassigned in your branch, and {{missed}} missed (5-min SLA)."
+}
