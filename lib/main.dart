@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config/supabase_config.dart';
+import 'core/deep_links.dart';
 import 'core/i18n/app_language.dart';
 import 'core/storage/secure_session_storage.dart';
 import 'core/theme/app_theme.dart';
@@ -29,12 +30,16 @@ Future<void> main() async {
   }
 
   await AppLanguage.loadDevice();
-  runApp(buildApp(AuthRepository(), await ThemeController.load()));
+  // Catch the link that opened the app before anything else runs.
+  final links = DeepLinks();
+  await links.start();
+  runApp(buildApp(AuthRepository(), await ThemeController.load(), links: links));
 }
 
 /// Everything the app needs, in one tree. Tests start the app through this.
-Widget buildApp(AuthRepository auth, ThemeController theme) => MultiRepositoryProvider(
+Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) => MultiRepositoryProvider(
       providers: [
+        RepositoryProvider.value(value: links ?? DeepLinks.none()),
         RepositoryProvider.value(value: auth),
         RepositoryProvider(create: (_) => LeadRepository(auth)),
         RepositoryProvider(create: (_) => DashboardRepository()),
@@ -109,7 +114,7 @@ class App extends StatelessWidget {
           builder: (context, state) => switch (state) {
             SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
             SignedOut() => const LoginPage(),
-            SignedIn(:final user) => HomeShell(user: user),
+            SignedIn(:final user) => HomeShell(user: user, links: context.read<DeepLinks>()),
             NoRole() => const _Message(
                 text: 'Your account has no role yet.\nAsk your manager or Brandvaro support to set it up.',
               ),

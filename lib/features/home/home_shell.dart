@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../core/deep_links.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/api.dart';
 import '../../core/theme/app_theme.dart';
@@ -13,6 +14,7 @@ import '../../repositories/settings_repository.dart';
 import '../auth/session_cubit.dart';
 import '../calendar/calendar_page.dart';
 import '../dashboard/dashboard_page.dart';
+import '../lead_detail/lead_detail_page.dart';
 import '../leads/lead_list_page.dart';
 import '../settings/availability_cubit.dart';
 import '../settings/settings_page.dart';
@@ -43,7 +45,10 @@ List<AppTab> tabsFor(AppUser u) => [
 /// Bottom navigation; what each page shows depends on the role.
 class HomeShell extends StatefulWidget {
   final AppUser user;
-  const HomeShell({super.key, required this.user});
+
+  /// Links that opened the app; they open here, after sign-in and scope.
+  final DeepLinks? links;
+  const HomeShell({super.key, required this.user, this.links});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -58,7 +63,50 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     AppLanguage.loadFor(widget.user.id); // this person's choice on this phone
+    widget.links?.pending.addListener(_openLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openLink()); // cold start
   }
+
+  @override
+  void dispose() {
+    widget.links?.pending.removeListener(_openLink);
+    super.dispose();
+  }
+
+  /// Opens the waiting link. The server still decides what the person may
+  /// see: a lead outside their access shows "not available".
+  void _openLink() {
+    if (!mounted) return;
+    final target = widget.links?.take();
+    if (target == null) return;
+    final u = widget.user.withScope(_scope.$1, _scope.$2);
+    final nav = Navigator.of(context);
+    switch (target) {
+      case LeadLink(:final id):
+        nav.push(MaterialPageRoute(builder: (_) => LeadDetailPage(leadId: id, user: u)));
+      case PageLink(:final page):
+        final kind = switch (page) {
+          LinkPage.dashboard => TabKind.home,
+          LinkPage.leads => TabKind.leads,
+          LinkPage.notifications => TabKind.notifications,
+          LinkPage.settings => TabKind.more,
+          LinkPage.calendar => null,
+        };
+        if (page == LinkPage.calendar) {
+          if (!u.hasFollowUpPages) return _notForYou();
+          nav.popUntil((r) => r.isFirst);
+          nav.push(MaterialPageRoute(builder: (_) => CalendarPage(user: u)));
+          return;
+        }
+        final i = tabsFor(u).indexWhere((t) => t.kind == kind);
+        if (i < 0) return _notForYou();
+        nav.popUntil((r) => r.isFirst);
+        _open(i);
+    }
+  }
+
+  void _notForYou() => ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(const SnackBar(content: Text('That link opens a page your role does not have.')));
 
   /// Every page follows the chosen dealership and branch, like the web.
   Future<void> _setScope(String? clientId, String? branchId) async {
