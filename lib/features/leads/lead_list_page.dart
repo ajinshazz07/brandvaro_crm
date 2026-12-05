@@ -151,7 +151,7 @@ class _LeadListViewState extends State<_LeadListView> {
                     child: Center(
                       child: s.loadingMore
                           ? const CircularProgressIndicator()
-                          : Text('${s.items.length}${s.hasMore ? '+' : ''} leads',
+                          : Text('${s.items.length}${s.hasMore ? '+' : ''} ${s.items.length == 1 && !s.hasMore ? 'lead' : 'leads'}',
                               style: const TextStyle(color: Colors.grey)),
                     ),
                   );

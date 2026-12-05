@@ -102,6 +102,16 @@ void main() {
   test('database codes become readable', () {
     expect(friendlyDbError('P0001', 'lead_is_terminal'), 'This lead is already closed.');
     expect(friendlyDbError('42501', 'x'), contains('permission'));
+    // Faults found on the live server (5 Dec 2026): never show database text.
+    for (final (code, msg) in [
+      ('42702', 'column reference "bookings_mtd" is ambiguous'),
+      ('23514', 'new row for relation "lead_ownership_events" violates check constraint "lead_ownership_events_action_check"'),
+    ]) {
+      final shown = friendlyDbError(code, msg);
+      expect(shown, isNot(contains('relation')));
+      expect(shown, isNot(contains('column')));
+      expect(shown, contains('Nothing was changed'));
+    }
   });
 
   testWidgets('missing settings show a message', (tester) async {

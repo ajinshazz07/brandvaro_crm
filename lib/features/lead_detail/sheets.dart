@@ -179,11 +179,18 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
       children: _partial != null
           ? [Text('Outcome: ${_partial!.outcome}\nRemarks: ${_partial!.text}')]
           : [
-              _dropdown('Outcome *', _outcome, LeadOptions.callOutcomes, (v) => setState(() => _outcome = v)),
+              // A changed answer clears the old complaint about it.
+              _dropdown('Outcome *', _outcome, LeadOptions.callOutcomes, (v) => setState(() {
+                    _outcome = v;
+                    _error = null;
+                  })),
               _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
               FollowupField(
                 value: _followup,
-                onChanged: (v) => setState(() => _followup = v),
+                onChanged: (v) => setState(() {
+                  _followup = v;
+                  _error = null;
+                }),
                 label: needsFollowup
                     ? 'Next follow-up *'
                     : defaultRetry

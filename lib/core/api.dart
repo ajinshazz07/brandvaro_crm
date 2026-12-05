@@ -56,6 +56,11 @@ String friendlyDbError(String? code, String message) {
   if (known != null) return known;
   if (code == '42501') return "You don't have permission for this action.";
   if (code == '57014') return 'The server is taking too long. Tap Retry.';
+  // A fault inside the server (broken query or rule), not something the user
+  // did: keep the database text out of the screen. Nothing was saved.
+  if (code != null && (code.startsWith('42') || code.startsWith('23') || code == 'XX000')) {
+    return 'The server could not do this because of a server problem. Nothing was changed. Please tell support.';
+  }
   return message.trim().isEmpty ? 'The server could not complete this. Tap Retry.' : message;
 }
 

@@ -87,12 +87,13 @@ void main() {
       await t.tap(find.text(l).first, warnIfMissed: false);
       await t.pump(const Duration(milliseconds: 300));
     }
-    expect(opened.map((o) => o.$1), ['sales_month', 'sales_month', 'bookings', 'new_today', 'open', 'uncontacted', 'hot_pending', 'overdue', 'stale_picks']);
+    expect(opened.map((o) => o.$1), ['sales_month', 'sales_month', 'bookings', 'new_today', 'open', 'uncontacted', 'hot', 'overdue', 'stale_picks'],
+        reason: 'the Hot card shows every open hot lead, so it opens that list');
   });
 
   test('every metric a tile opens is known', () async {
     final c = SupabaseClient('https://x.supabase.co', 'k');
-    for (final m in ['sales_month', 'bookings', 'new_today', 'open', 'uncontacted', 'hot_pending', 'overdue', 'stale_picks']) {
+    for (final m in ['sales_month', 'bookings', 'new_today', 'open', 'uncontacted', 'hot', 'hot_pending', 'overdue', 'stale_picks']) {
       LeadMetrics.apply(c.from('leads').select('id'), m, user(AppRole.owner), DateTime.now(), branchId: 'b');
     }
     await c.dispose();

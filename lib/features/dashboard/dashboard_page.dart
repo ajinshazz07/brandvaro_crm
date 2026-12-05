@@ -226,7 +226,9 @@ class DashboardView extends StatelessWidget {
         tile('Active pipeline', n(c?.pipeline), Icons.trending_up, k.text, metric: 'open'),
         tile('Not contacted', n(c?.uncontacted), Icons.phone_disabled_outlined, k.warningText,
             metric: 'uncontacted', help: "Leads that haven't been contacted yet by any staff. Contact these on priority."),
-        HotCard(c, loading: loading, onTap: () => onOpenList('hot_pending', 'Hot pending')),
+        // The big number is every open hot lead, so it opens that list. (The web
+        // links it to the hot-pending list, which shows a different number.)
+        HotCard(c, loading: loading, onTap: () => onOpenList('hot', 'Hot leads')),
       ]),
       gap,
       const SectionLabel('Risk indicators'),
