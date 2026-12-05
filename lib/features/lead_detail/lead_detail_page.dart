@@ -146,6 +146,8 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
                 padding: const EdgeInsets.all(16),
                 children: [
                   _header(d.lead),
+                  if (d.otherCallerUntil != null) _otherCaller(d.otherCallerUntil!),
+                  if (d.headTc != null) _headTcCard(d.lead, d.headTc!),
                   const SizedBox(height: 12),
                   _actions(d),
                   const SizedBox(height: 16),
@@ -195,6 +197,69 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
         ),
       );
 
+  Widget _otherCaller(DateTime until) => Card(
+        margin: const EdgeInsets.only(top: 12),
+        color: Theme.of(context).colorScheme.errorContainer,
+        child: ListTile(
+          leading: const Icon(Icons.phone_locked),
+          title: const Text('Someone else is calling this lead'),
+          subtitle: Text('Call is available again after ${fmtTime(until)}. Pull down to refresh.'),
+        ),
+      );
+
+  /// Same steps as the web's Head Telecaller panel.
+  Widget _headTcCard(Lead l, HeadTcProgress p) {
+    Widget step(bool done, String doneText, String todoText) => ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(done ? Icons.check_circle : Icons.radio_button_unchecked, color: done ? Colors.green : Colors.orange),
+          title: Text(done ? doneText : todoText),
+        );
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.headset_mic, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Head Telecaller', style: Theme.of(context).textTheme.titleMedium)),
+            if (p.assigned) const Text('Assigned', style: TextStyle(color: Colors.green)),
+          ]),
+          if (p.pickedByOther)
+            const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.lock),
+              title: Text('Another Head Telecaller already picked this lead.'),
+            )
+          else if (!p.pickedByMe && !p.assigned)
+            const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.info_outline),
+              title: Text('Pick this lead first. Only one Head Telecaller can qualify and assign it.'),
+            )
+          else ...[
+            step(true, 'Picked for qualification', ''),
+            step(p.called, 'First contact logged', 'Call or WhatsApp the customer'),
+            step(p.hasRemark, 'First remark saved', 'Save the first remark (Log call or Update status)'),
+            step(p.assigned, 'Assigned to a telecaller', 'Assign to a telecaller'),
+            if (p.canMarkCalled)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _busy ? null : () => _run(() => _repo.markFirstContact(l.id), success: 'First contact logged'),
+                  icon: const Icon(Icons.phone_callback),
+                  label: const Text('Mark first contact made'),
+                ),
+              ),
+          ],
+        ]),
+      ),
+    );
+  }
+
   Widget _info(String label, String? value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -215,7 +280,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
         ),
       if (can.work && l.phoneVisible && l.phone != null) ...[
         FilledButton.icon(
-          onPressed: _busy || callBusy ? null : () => callLead(l),
+          onPressed: _busy || callBusy || d.otherCallerUntil != null ? null : () => callLead(l),
           icon: const Icon(Icons.call),
           label: const Text('Call'),
         ),
@@ -244,7 +309,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       ],
       if (can.assign)
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _openAssign(l, can),
+          onPressed: _busy || d.headTc?.canAssign == false ? null : () => _openAssign(l, can),
           icon: const Icon(Icons.person_add),
           label: Text(l.assignedTo == null ? 'Assign' : 'Reassign'),
         ),

@@ -32,6 +32,7 @@ List<Tile> tilesFor(AppUser u) {
   if (u.isHeadTelecaller) {
     return const [
       Tile('queue', 'Shared queue', Icons.inbox),
+      Tile('htc_to_assign', 'Waiting to assign', Icons.person_add),
       Tile('my_open', 'Claimed by me', Icons.person),
       Tile('my_today_followups', "Today's follow-ups", Icons.event),
       Tile('my_overdue', 'Overdue follow-ups', Icons.warning_amber),

@@ -174,7 +174,39 @@ class LeadDetail {
   final Lead lead;
   final List<TimelineItem> timeline;
   final LeadPermissions can;
-  const LeadDetail(this.lead, this.timeline, this.can);
+
+  /// Someone else's live call lock on this lead, from `get_lead_lock_state`.
+  final DateTime? otherCallerUntil;
+
+  /// The Head Telecaller qualification steps; null when they do not apply.
+  final HeadTcProgress? headTc;
+  const LeadDetail(this.lead, this.timeline, this.can, {this.otherCallerUntil, this.headTc});
+}
+
+/// The web's Head Telecaller panel, for the HTC of a Head Telecaller branch:
+/// pick → first contact → first remark → assign to a telecaller.
+class HeadTcProgress {
+  final bool pickedByMe, pickedByOther, called, hasRemark, assigned;
+  const HeadTcProgress({
+    required this.pickedByMe,
+    required this.pickedByOther,
+    required this.called,
+    required this.hasRemark,
+    required this.assigned,
+  });
+
+  /// The server refuses an assignment before first contact and a remark.
+  bool get canAssign => assigned || (pickedByMe && called && hasRemark);
+
+  /// "Mark first contact made" is offered until the contact is logged.
+  bool get canMarkCalled => pickedByMe && !called && !assigned;
+
+  /// Why the Assign button is off, or null when it is on.
+  String? get assignBlocker {
+    if (canAssign) return null;
+    if (!called) return 'Call or WhatsApp the customer before assigning staff.';
+    return 'Add the first remark before assigning staff (Log call or Update status).';
+  }
 }
 
 class NamedItem {

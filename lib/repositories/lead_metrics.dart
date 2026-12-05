@@ -45,6 +45,13 @@ class LeadMetrics {
         return open(mine(q)).lt('next_followup', nowIso);
       case 'my_open':
         return open(mine(q));
+      case 'htc_to_assign':
+        // Picked by this Head Telecaller, not yet given to a telecaller.
+        return open(q)
+            .eq('head_telecaller_id', me.id)
+            .isFilter('assigned_to', null)
+            .isFilter('assigned_user_id', null)
+            .isFilter('head_tc_assigned_at', null);
       case 'my_sales_month':
         return q.eq('status', 'Sale Closed').eq('closed_by', me.id).gte('converted_at', month);
       case 'pool':

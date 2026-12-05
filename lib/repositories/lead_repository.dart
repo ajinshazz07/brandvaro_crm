@@ -20,7 +20,7 @@ class LeadRepository {
 
   static const _columns = 'id, client_id, branch_id, name, phone, email, model, model_name, payment_type, source, '
       'campaign, status, temperature, assigned_to, picked_by, head_telecaller_id, head_tc_assigned_at, '
-      'head_tc_assigned_by, call_attempts, first_response_mins, next_followup, last_action_at, converted_at, '
+      'head_tc_assigned_by, head_tc_called_at, assigned_user_id, call_attempts, first_response_mins, next_followup, last_action_at, converted_at, '
       'final_remark, remarks, lost_reason, duplicate_count, created_at';
 
   static const _queueLimit = 500;
@@ -73,17 +73,32 @@ class LeadRepository {
           .order('created_at', ascending: false)
           .limit(100)),
       _headTcActive(row['branch_id'] as String),
+      _otherCallerUntil(leadId),
     ]);
     final lead = (results[0] as List<Lead>).first;
     final activity = results[1] as List<Map<String, dynamic>>;
+    final headTcActive = results[2] as bool;
     final names = await _profileNames([for (final a in activity) a['by_user_id'] as String?]);
     return LeadDetail(
       lead,
       [
         for (final a in activity) TimelineItem.fromJson({...a, 'user_name': names[a['by_user_id']]})
       ],
-      permissionsFor(_me, row, headTcActive: results[2] as bool),
+      permissionsFor(_me, row, headTcActive: headTcActive),
+      otherCallerUntil: results[3] as DateTime?,
+      headTc: headTcProgressFor(_me, row, headTcActive: headTcActive),
     );
+  }
+
+  /// When another person holds the call lock, until when. Like the web, a
+  /// failed check counts as "not locked": acquire_call_lock still guards the call.
+  Future<DateTime?> _otherCallerUntil(String leadId) async {
+    try {
+      final res = await api(() async => await db.rpc('get_lead_lock_state', params: {'p_lead_id': leadId}));
+      return otherCallerUntil(res, _me.id, DateTime.now());
+    } on AppException {
+      return null;
+    }
   }
 
   /// Open follow-ups this user may see. Always limited to a client, branch or
@@ -313,6 +328,11 @@ class LeadRepository {
       _ => "You can't call this lead. Pick it first or ask a manager to assign it to you.",
     });
   }
+
+  /// The web's "Mark first contact made", for contact made outside the app.
+  /// The server writes the timeline entry itself.
+  Future<void> markFirstContact(String leadId) =>
+      api(() async => await db.rpc('head_tc_mark_called', params: {'_lead_id': leadId}));
 
   Future<void> _markHeadTcContact(Map<String, dynamic> row) async {
     if (!_me.isHeadTelecaller || !await _headTcActive(row['branch_id'] as String)) return;
@@ -892,5 +912,29 @@ LeadPermissions permissionsFor(AppUser me, Map<String, dynamic> row, {required b
     release: open && me.isLeadManager && row['assigned_to'] != null && row['branch_id'] != null,
     reasonNeeded: !headTcMode,
     reopen: !open && status != 'Sale Closed' && me.isLeadManager,
+  );
+}
+
+/// Reads `get_lead_lock_state`: the end of another person's live call lock,
+/// or null when nobody else is calling (our own lock is not a warning).
+DateTime? otherCallerUntil(Object? state, String myId, DateTime now) {
+  if (state is! Map || state['locked'] != true) return null;
+  if (state['locked_by'] == myId) return null;
+  final until = DateTime.tryParse('${state['locked_until']}');
+  return until != null && until.isAfter(now) ? until : null;
+}
+
+/// The web's Head Telecaller panel steps, for a Head Telecaller in a branch
+/// with an active Head Telecaller. Null for everyone else.
+HeadTcProgress? headTcProgressFor(AppUser me, Map<String, dynamic> row, {required bool headTcActive}) {
+  if (!me.isHeadTelecaller || !headTcActive) return null;
+  if (terminalStatuses.contains(row['status'])) return null;
+  final owner = row['head_telecaller_id'] as String?;
+  return HeadTcProgress(
+    pickedByMe: owner == me.id,
+    pickedByOther: owner != null && owner != me.id,
+    called: row['head_tc_called_at'] != null,
+    hasRemark: ((row['remarks'] as String?) ?? '').trim().isNotEmpty,
+    assigned: row['assigned_to'] != null || row['assigned_user_id'] != null || row['head_tc_assigned_at'] != null,
   );
 }
