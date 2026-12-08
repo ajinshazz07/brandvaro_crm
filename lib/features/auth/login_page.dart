@@ -52,10 +52,19 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.directions_car, size: 64),
-                const SizedBox(height: 8),
-                Text('Auto Lead Pro',
-                    textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.asset('assets/images/logo.png', width: 72, height: 72, excludeFromSemantics: true),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Semantics(
+                  header: true,
+                  child: Text('Brandvaro', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+                ),
+                Text('Sign in with your Brandvaro account',
+                    textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
                 const SizedBox(height: 32),
                 TextField(
                   controller: _email,

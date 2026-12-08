@@ -1,30 +1,93 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'core/config.dart';
+import 'core/config/supabase_config.dart';
+import 'core/deep_links.dart';
+import 'core/i18n/app_language.dart';
+import 'core/storage/secure_session_storage.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/theme_controller.dart';
+import 'core/utils/api_log_client.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/session_cubit.dart';
 import 'features/home/home_shell.dart';
 import 'repositories/auth_repository.dart';
+import 'repositories/dashboard_repository.dart';
+import 'repositories/notification_repository.dart';
 import 'repositories/lead_repository.dart';
+import 'repositories/settings_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: Config.supabaseUrl, anonKey: Config.supabaseAnonKey);
 
-  runApp(
-    MultiRepositoryProvider(
+  final problem = await _startSupabase();
+  if (problem != null) {
+    runApp(StartupErrorApp(message: problem));
+    return;
+  }
+
+  await AppLanguage.loadDevice();
+  // Catch the link that opened the app before anything else runs.
+  final links = DeepLinks();
+  await links.start();
+  runApp(buildApp(AuthRepository(), await ThemeController.load(), links: links));
+}
+
+/// Everything the app needs, in one tree. Tests start the app through this.
+Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) => MultiRepositoryProvider(
       providers: [
-        RepositoryProvider(create: (_) => AuthRepository()),
-        RepositoryProvider(create: (_) => LeadRepository()),
+        RepositoryProvider.value(value: links ?? DeepLinks.none()),
+        RepositoryProvider.value(value: auth),
+        RepositoryProvider(create: (_) => LeadRepository(auth)),
+        RepositoryProvider(create: (_) => DashboardRepository()),
+        RepositoryProvider(create: (_) => NotificationRepository()),
+        RepositoryProvider(create: (_) => SettingsRepository(auth)),
+        RepositoryProvider.value(value: theme),
       ],
       child: BlocProvider(
-        create: (context) => SessionCubit(context.read<AuthRepository>())..start(),
+        create: (_) => SessionCubit(auth)..start(),
         child: const App(),
       ),
-    ),
-  );
+    );
+
+/// Initialises Supabase once. Returns a message when the app cannot start.
+Future<String?> _startSupabase() async {
+  final problem = SupabaseConfig.problem();
+  if (problem != null) return problem;
+  try {
+    await Supabase.initialize(
+      url: SupabaseConfig.url,
+      publishableKey: SupabaseConfig.publishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureSessionStorage.forProject(SupabaseConfig.url),
+        pkceAsyncStorage: const SecurePkceStorage(),
+      ),
+      // Console logging of every API call, in debug builds only.
+      httpClient: kDebugMode ? ApiLogClient() : null,
+    );
+    return null;
+  } catch (e) {
+    debugPrint('Supabase failed to start: ${e.runtimeType}');
+    return 'The app could not start. Please close and open it again.';
+  }
+}
+
+class StartupErrorApp extends StatelessWidget {
+  final String message;
+  const StartupErrorApp({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(padding: const EdgeInsets.all(24), child: Text(message, textAlign: TextAlign.center)),
+          ),
+        ),
+      );
 }
 
 class App extends StatelessWidget {
@@ -32,20 +95,33 @@ class App extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Auto Lead Pro',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF1E40AF), useMaterial3: true),
-      home: BlocBuilder<SessionCubit, SessionState>(
-        builder: (context, state) => switch (state) {
-          SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
-          SignedOut() => const LoginPage(),
-          SignedIn(:final user) => HomeShell(user: user),
-          NoRole() => const _Message(
-              text: 'Your account has no role yet.\nAsk your manager or Brandvaro support to set it up.',
-            ),
-          SessionError(:final message) => _Message(text: message, showRetry: true),
-        },
+    return ValueListenableBuilder(
+      valueListenable: AppLanguage.code,
+      builder: (context, lang, _) => ValueListenableBuilder(
+      valueListenable: context.read<ThemeController>().mode,
+      builder: (context, mode, _) => MaterialApp(
+        themeMode: mode,
+        // Arabic turns the layout right-to-left; Flutter's own buttons and
+        // date pickers follow the chosen language.
+        locale: Locale(lang),
+        supportedLocales: [for (final o in AppLanguage.options) Locale(o.code)],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        title: 'Brandvaro',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        home: BlocBuilder<SessionCubit, SessionState>(
+          builder: (context, state) => switch (state) {
+            SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
+            SignedOut() => const LoginPage(),
+            SignedIn(:final user) => HomeShell(user: user, links: context.read<DeepLinks>()),
+            NoRole() => const _Message(
+                text: 'Your account has no role yet.\nAsk your manager or Brandvaro support to set it up.',
+              ),
+            SessionError(:final message) => _Message(text: message, showRetry: true),
+          },
+        ),
+      ),
       ),
     );
   }

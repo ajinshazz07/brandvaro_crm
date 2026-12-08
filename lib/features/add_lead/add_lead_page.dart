@@ -20,7 +20,7 @@ class _AddLeadPageState extends State<AddLeadPage> {
   final _phone = TextEditingController();
   final _model = TextEditingController();
   final _remarks = TextEditingController();
-  String _source = 'Walk-in';
+  String _source = 'Walk-In';
   String? _branchId;
   late Future<List<NamedItem>> _branches;
   bool _busy = false;
@@ -118,7 +118,7 @@ class _AddLeadPageState extends State<AddLeadPage> {
             children: [
               if (branches.length > 1) ...[
                 DropdownButtonFormField<String>(
-                  value: _branchId,
+                  initialValue: _branchId,
                   decoration: const InputDecoration(labelText: 'Branch *', border: OutlineInputBorder()),
                   items: [for (final b in branches) DropdownMenuItem(value: b.id, child: Text(b.name))],
                   onChanged: (v) => setState(() => _branchId = v),
@@ -147,10 +147,10 @@ class _AddLeadPageState extends State<AddLeadPage> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                value: _source,
+                initialValue: _source,
                 decoration: const InputDecoration(labelText: 'Source', border: OutlineInputBorder()),
                 items: [for (final s in LeadOptions.sources) DropdownMenuItem(value: s, child: Text(s))],
-                onChanged: (v) => setState(() => _source = v ?? 'Walk-in'),
+                onChanged: (v) => setState(() => _source = v ?? 'Walk-In'),
               ),
               const SizedBox(height: 12),
               TextField(

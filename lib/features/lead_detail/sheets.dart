@@ -46,9 +46,7 @@ class _SheetFrame extends StatelessWidget {
                   onPressed: busy ? null : onSave,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: busy
-                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Text(saveLabel),
+                    child: busy ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(saveLabel),
                   ),
                 ),
               ],
@@ -58,9 +56,8 @@ class _SheetFrame extends StatelessWidget {
       );
 }
 
-Widget _dropdown(String label, String? value, List<String> items, ValueChanged<String?> onChanged) =>
-    DropdownButtonFormField<String>(
-      value: value,
+Widget _dropdown(String label, String? value, List<String> items, ValueChanged<String?> onChanged) => DropdownButtonFormField<String>(
+      initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
       items: [for (final i in items) DropdownMenuItem(value: i, child: Text(i))],
@@ -75,7 +72,8 @@ Widget _text(TextEditingController c, String label, {int lines = 1, TextInputTyp
     );
 
 // ---------------------------------------------------------------------
-// Call outcome. ONE save → ONE server transaction.
+// Call outcome. Several requests: if one fails after the call itself is
+// saved, the sheet offers "Finish saving" (see LeadRepository.finishCall).
 // Pops `true` if the outcome was "Sale Closed" (open the closure form next).
 // ---------------------------------------------------------------------
 class CallOutcomeSheet extends StatefulWidget {
@@ -98,6 +96,9 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
   String? _error;
   bool _busy = false;
 
+  /// Set when the call was saved but a later step was not.
+  CallSave? _partial;
+
   @override
   void dispose() {
     _remarks.dispose();
@@ -106,7 +107,33 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
     super.dispose();
   }
 
+  static String partialMessage(CallSave s) => 'The call was saved, but not ${s.missing.join(' or ')}. Tap Finish saving to complete it. '
+      'Nothing is saved twice.';
+
+  Future<void> _finish() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repo.finishCall(_partial!);
+      if (mounted) Navigator.of(context).pop(false);
+    } on PartialCallSave catch (e) {
+      setState(() {
+        _busy = false;
+        _partial = e.save;
+        _error = partialMessage(e.save);
+      });
+    } on AppException catch (e) {
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
   Future<void> _save() async {
+    if (_partial != null) return _finish();
     if (_outcome == null) return setState(() => _error = 'Choose the call outcome');
     setState(() {
       _busy = true;
@@ -115,7 +142,7 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
     final minutes = int.tryParse(_duration.text.trim());
     try {
       final needsClosure = await widget.repo.logCall(
-        leadId: widget.lead.id,
+        lead: widget.lead,
         outcome: _outcome!,
         remarks: _remarks.text,
         nextFollowup: _followup,
@@ -125,6 +152,12 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
         temperature: _temperature,
       );
       if (mounted) Navigator.of(context).pop(needsClosure);
+    } on PartialCallSave catch (e) {
+      setState(() {
+        _busy = false;
+        _partial = e.save;
+        _error = partialMessage(e.save);
+      });
     } on AppException catch (e) {
       setState(() {
         _busy = false;
@@ -138,27 +171,37 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
     final needsFollowup = LeadOptions.outcomesNeedingFollowup.contains(_outcome);
     final defaultRetry = LeadOptions.outcomesWithDefaultRetry.contains(_outcome);
     return _SheetFrame(
-      title: 'How did the call go?',
+      title: _partial == null ? 'How did the call go?' : 'Finish saving the call',
       error: _error,
       busy: _busy,
       onSave: _save,
-      children: [
-        _dropdown('Outcome *', _outcome, LeadOptions.callOutcomes, (v) => setState(() => _outcome = v)),
-        _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
-        FollowupField(
-          value: _followup,
-          onChanged: (v) => setState(() => _followup = v),
-          label: needsFollowup
-              ? 'Next follow-up *'
-              : defaultRetry
-                  ? 'Next follow-up (empty = tomorrow 10:00)'
-                  : 'Next follow-up',
-        ),
-        _dropdown('Interest', _temperature, LeadOptions.temperatures, (v) => setState(() => _temperature = v)),
-        _text(_model, 'Model'),
-        _dropdown('Payment', _payment, LeadOptions.paymentTypes, (v) => setState(() => _payment = v)),
-        _text(_duration, 'Duration in minutes (optional)', type: TextInputType.number),
-      ],
+      saveLabel: _partial == null ? 'Save' : 'Finish saving',
+      children: _partial != null
+          ? [Text('Outcome: ${_partial!.outcome}\nRemarks: ${_partial!.text}')]
+          : [
+              // A changed answer clears the old complaint about it.
+              _dropdown('Outcome *', _outcome, LeadOptions.callOutcomes, (v) => setState(() {
+                    _outcome = v;
+                    _error = null;
+                  })),
+              _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
+              FollowupField(
+                value: _followup,
+                onChanged: (v) => setState(() {
+                  _followup = v;
+                  _error = null;
+                }),
+                label: needsFollowup
+                    ? 'Next follow-up *'
+                    : defaultRetry
+                        ? 'Next follow-up (empty = tomorrow 10:00)'
+                        : 'Next follow-up',
+              ),
+              _dropdown('Interest', _temperature, LeadOptions.temperatures, (v) => setState(() => _temperature = v)),
+              _text(_model, 'Model'),
+              _dropdown('Payment', _payment, LeadOptions.paymentTypes, (v) => setState(() => _payment = v)),
+              _text(_duration, 'Duration in minutes (optional)', type: TextInputType.number),
+            ],
     );
   }
 }
@@ -224,9 +267,8 @@ class _UpdateStatusSheetState extends State<UpdateStatusSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final statuses = widget.reopen
-        ? LeadOptions.manualStatuses.where((s) => !LeadOptions.endStatuses.contains(s)).toList()
-        : LeadOptions.manualStatuses;
+    final statuses =
+        widget.reopen ? LeadOptions.manualStatuses.where((s) => !LeadOptions.endStatuses.contains(s)).toList() : LeadOptions.manualStatuses;
     return _SheetFrame(
       title: widget.reopen ? 'Reopen lead' : 'Update status',
       error: _error,
@@ -234,8 +276,7 @@ class _UpdateStatusSheetState extends State<UpdateStatusSheet> {
       onSave: _save,
       children: [
         _dropdown('New status *', _status, statuses, (v) => setState(() => _status = v)),
-        if (_status == 'Lost')
-          _dropdown('Lost reason *', _lostReason, LeadOptions.lostReasons, (v) => setState(() => _lostReason = v)),
+        if (_status == 'Lost') _dropdown('Lost reason *', _lostReason, LeadOptions.lostReasons, (v) => setState(() => _lostReason = v)),
         if (_status != null && !LeadOptions.endStatuses.contains(_status))
           FollowupField(
             value: _followup,
@@ -247,6 +288,62 @@ class _UpdateStatusSheetState extends State<UpdateStatusSheet> {
       ],
     );
   }
+}
+
+// ---------------------------------------------------------------------
+// Reschedule: new follow-up time, same status.
+// ---------------------------------------------------------------------
+class RescheduleSheet extends StatefulWidget {
+  final Lead lead;
+  final LeadRepository repo;
+  const RescheduleSheet({super.key, required this.lead, required this.repo});
+
+  @override
+  State<RescheduleSheet> createState() => _RescheduleSheetState();
+}
+
+class _RescheduleSheetState extends State<RescheduleSheet> {
+  DateTime? _when;
+  final _remarks = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _remarks.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final when = _when;
+    if (when == null) return setState(() => _error = 'Choose the new date and time');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repo.reschedule(widget.lead.id, when, _remarks.text);
+      if (mounted) Navigator.of(context).pop(true);
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _SheetFrame(
+        title: 'Reschedule ${widget.lead.name}',
+        error: _error,
+        busy: _busy,
+        onSave: _save,
+        children: [
+          FollowupField(value: _when, onChanged: (v) => setState(() => _when = v), label: 'New follow-up *'),
+          _text(_remarks, 'Remarks * (at least 3 characters)', lines: 2),
+        ],
+      );
 }
 
 // ---------------------------------------------------------------------
@@ -307,7 +404,7 @@ class _CloseSaleSheetState extends State<CloseSaleSheet> {
         children: [
           _dropdown('Closure reason *', _reason, LeadOptions.closureReasons, (v) => setState(() => _reason = v)),
           if (_reason == 'Other') _text(_other, 'Describe the reason *'),
-          _text(_remark, 'Final remark * (at least 10 characters)', lines: 3),
+          _text(_remark, _reason == 'Other' ? 'Final remark * (at least 10 characters)' : 'Final remark (optional detail)', lines: 3),
         ],
       );
 }
@@ -341,12 +438,140 @@ class PickerSheet extends StatelessWidget {
               if (items.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(emptyText)),
               Flexible(
                 child: ListView(shrinkWrap: true, children: [
-                  for (final i in items)
-                    ListTile(title: Text(i.name), onTap: () => Navigator.of(context).pop(i.id)),
+                  for (final i in items) ListTile(title: Text(i.name), onTap: () => Navigator.of(context).pop(i.id)),
                 ]),
               ),
             ]);
           },
         ),
+      );
+}
+
+// ---------------------------------------------------------------------
+// Assign / reassign, or send back to the common queue. Pops a success
+// message when saved. The server checks who may do this.
+// ---------------------------------------------------------------------
+class AssignSheet extends StatefulWidget {
+  final Lead lead;
+  final LeadRepository repo;
+  final bool allowQueue, reasonNeeded;
+  const AssignSheet({super.key, required this.lead, required this.repo, this.allowQueue = false, this.reasonNeeded = true});
+
+  @override
+  State<AssignSheet> createState() => _AssignSheetState();
+}
+
+class _AssignSheetState extends State<AssignSheet> {
+  static const queue = '__queue__';
+  late Future<List<StaffChoice>> _choices = widget.repo.assignChoices(widget.lead);
+  String? _target, _reason, _error;
+  final _note = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(List<StaffChoice> staff) async {
+    if (_target == null) return setState(() => _error = 'Choose who gets this lead.');
+    if (widget.reasonNeeded && _reason == null) return setState(() => _error = 'Choose a reason.');
+    final person = staff.where((s) => s.id == _target).firstOrNull;
+    if (person != null && person.offline) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('This person is Offline'),
+          content: Text('${person.name} is Offline right now. Assign anyway?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Assign anyway')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final toQueue = _target == queue;
+      await widget.repo.assign(widget.lead.id, toQueue ? null : _target, reason: widget.reasonNeeded ? reassignReason(_reason!, _note.text) : null);
+      if (mounted) Navigator.of(context).pop(toQueue ? 'Lead sent to the common queue' : 'Lead assigned to ${person?.name ?? 'the telecaller'}');
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<StaffChoice>>(
+        future: _choices,
+        builder: (context, snap) {
+          final staff = snap.data ?? const <StaffChoice>[];
+          final again = widget.lead.assignedTo != null;
+          Widget option(String id, String title, {String? subtitle, bool dim = false}) => RadioListTile<String>(
+                value: id,
+                enabled: !_busy,
+                contentPadding: EdgeInsets.zero,
+                title: Text(title, style: dim ? TextStyle(color: Theme.of(context).hintColor) : null),
+                subtitle: subtitle == null ? null : Text(subtitle),
+              );
+          final List<Widget> who;
+          if (snap.connectionState != ConnectionState.done) {
+            who = [const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))];
+          } else if (snap.hasError) {
+            who = [
+              Text(snap.error is AppException ? (snap.error as AppException).message : 'Could not load the staff list.'),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: () => setState(() => _choices = widget.repo.assignChoices(widget.lead)), child: const Text('Retry')),
+              ),
+            ];
+          } else {
+            who = [
+              if (staff.isEmpty) const Text('No other active telecallers in this branch.'),
+              for (final s in staff) option(s.id, s.name, subtitle: s.offline ? 'Offline' : 'Telecaller', dim: s.offline),
+              if (widget.allowQueue && again) option(queue, 'Common queue', subtitle: 'Nobody owns it; any telecaller can pick it'),
+            ];
+          }
+          return _SheetFrame(
+            title: again ? 'Reassign lead' : 'Assign lead',
+            error: _error,
+            busy: _busy || snap.connectionState != ConnectionState.done,
+            saveLabel: _target == queue ? 'Send to queue' : (again ? 'Reassign' : 'Assign'),
+            onSave: () => _save(staff),
+            children: [
+              if (again && widget.lead.assigneeName != null) Text('Now with ${widget.lead.assigneeName}'),
+              Semantics(header: true, child: Text('Give to', style: Theme.of(context).textTheme.titleSmall)),
+              RadioGroup<String>(
+                groupValue: _target,
+                onChanged: (v) => setState(() => _target = v),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: who),
+              ),
+              if (widget.reasonNeeded) ...[
+                Semantics(header: true, child: Text('Reason', style: Theme.of(context).textTheme.titleSmall)),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final r in reassignReasons)
+                    ChoiceChip(label: Text(r), selected: _reason == r, onSelected: _busy ? null : (_) => setState(() => _reason = r)),
+                ]),
+                TextField(
+                  controller: _note,
+                  maxLength: 300,
+                  maxLines: 2,
+                  enabled: !_busy,
+                  decoration: const InputDecoration(
+                      labelText: 'Note (optional)', hintText: 'Any extra context for the new owner', border: OutlineInputBorder()),
+                ),
+              ],
+            ],
+          );
+        },
       );
 }

@@ -6,7 +6,9 @@ import '../../core/widgets.dart';
 import '../../models/app_user.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
+import '../settings/availability_widgets.dart';
 import 'workboard_cubit.dart';
+import '../../core/i18n/app_language.dart';
 
 /// A tile = a metric name on the server + a label.
 /// Tapping a tile opens the list for the SAME metric, so numbers always match.
@@ -31,6 +33,7 @@ List<Tile> tilesFor(AppUser u) {
   if (u.isHeadTelecaller) {
     return const [
       Tile('queue', 'Shared queue', Icons.inbox),
+      Tile('htc_to_assign', 'Waiting to assign', Icons.person_add),
       Tile('my_open', 'Claimed by me', Icons.person),
       Tile('my_today_followups', "Today's follow-ups", Icons.event),
       Tile('my_overdue', 'Overdue follow-ups', Icons.warning_amber),
@@ -62,8 +65,8 @@ class WorkboardPage extends StatelessWidget {
     final metrics = [...tiles.map((t) => t.metric), if (pickMetric != null) pickMetric];
 
     return BlocProvider(
-      create: (_) => WorkboardCubit(context.read<LeadRepository>(), metrics)..refresh(),
-      child: Builder(builder: (context) {
+      create: (_) => WorkboardCubit(() => context.read<LeadRepository>().counts(metrics))..refresh(),
+      child: _PollWhileVisible(child: Builder(builder: (context) {
         final cubit = context.read<WorkboardCubit>();
 
         Future<void> open(String metric, String title) async {
@@ -74,7 +77,10 @@ class WorkboardPage extends StatelessWidget {
         }
 
         return Scaffold(
-          appBar: AppBar(title: Text('Hi, ${user.name.split(' ').first}')),
+          appBar: AppBar(
+            title: Text('Hi, ${user.name.split(' ').first}'),
+            actions: [if (user.canSetAvailability) const AvailabilityChip(), const SizedBox(width: 8)],
+          ),
           body: BlocBuilder<WorkboardCubit, LoadState<Map<String, int>>>(
             builder: (context, state) => AsyncBody(
               state: state,
@@ -107,7 +113,7 @@ class WorkboardPage extends StatelessWidget {
                       childAspectRatio: 1.5,
                       children: [
                         for (final t in tiles)
-                          _TileCard(tile: t, count: counts[t.metric] ?? 0, onTap: () => open(t.metric, t.label)),
+                          _TileCard(tile: t, count: counts[t.metric] ?? 0, onTap: () => open(t.metric, tr(t.label))),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -121,7 +127,7 @@ class WorkboardPage extends StatelessWidget {
             ),
           ),
         );
-      }),
+      })),
     );
   }
 }
@@ -145,10 +151,53 @@ class _TileCard extends StatelessWidget {
               children: [
                 Icon(tile.icon, color: Theme.of(context).colorScheme.primary),
                 Text('$count', style: Theme.of(context).textTheme.headlineMedium),
-                Text(tile.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(tr(tile.label), maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
           ),
         ),
       );
+}
+
+/// Refreshes only while this tab is shown and the app is in the foreground.
+class _PollWhileVisible extends StatefulWidget {
+  final Widget child;
+  const _PollWhileVisible({required this.child});
+
+  @override
+  State<_PollWhileVisible> createState() => _PollWhileVisibleState();
+}
+
+class _PollWhileVisibleState extends State<_PollWhileVisible> with WidgetsBindingObserver {
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _update();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _update();
+  }
+
+  // HomeShell turns tickers off for hidden tabs.
+  void _update() => context.read<WorkboardCubit>().setActive(_foreground && TickerMode.valuesOf(context).enabled);
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

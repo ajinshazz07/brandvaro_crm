@@ -59,6 +59,7 @@ void showSnack(BuildContext context, String message) =>
 /// Staff phones are set to IST, which is what the server rules use.
 String fmtDateTime(DateTime? d) => d == null ? '—' : DateFormat('d MMM, h:mm a').format(d.toLocal());
 String fmtDate(DateTime? d) => d == null ? '—' : DateFormat('d MMM yyyy').format(d.toLocal());
+String fmtTime(DateTime? d) => d == null ? '—' : DateFormat('h:mm a').format(d.toLocal());
 
 /// Pick a date and time. Returns null if cancelled.
 Future<DateTime?> pickDateTime(BuildContext context, {DateTime? initial}) async {

@@ -4,11 +4,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api.dart';
 import '../../core/load_state.dart';
+import '../../core/utils/lead_rules.dart';
 import '../../core/widgets.dart';
 import '../../models/app_user.dart';
 import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
+import 'call_flow.dart';
 import 'sheets.dart';
 
 class LeadDetailCubit extends Cubit<LoadState<LeadDetail>> {
@@ -48,8 +50,7 @@ class _LeadDetailView extends StatefulWidget {
 /// Call flow (blueprint section 4):
 /// tap Call → server takes the 90 s lock and returns the number → dialer opens
 /// → when the user comes back to the app, the outcome sheet opens by itself.
-class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObserver {
-  bool _waitingForCallReturn = false;
+class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObserver, CallFlow<_LeadDetailView> {
   bool _busy = false;
 
   LeadRepository get _repo => context.read<LeadRepository>();
@@ -58,70 +59,48 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    startCallFlow();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    stopCallFlow();
     super.dispose();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _waitingForCallReturn) {
-      _waitingForCallReturn = false;
-      final s = _cubit.state;
-      if (s is Loaded<LeadDetail>) _openOutcome(s.data.lead);
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState state) => onResumed(state);
 
-  /// Runs an action, shows the server's message on failure, reloads on success.
+  @override
+  LeadRepository get leadRepo => _repo;
+
+  @override
+  Future<void> onLeadSaved() => _cubit.load(silent: true);
+
+  /// Runs an action, shows the server's message on failure, and reloads
+  /// either way: a refusal (say, someone else picked the lead first) means
+  /// what is on screen is out of date.
   Future<void> _run(Future<void> Function() action, {String? success}) async {
     setState(() => _busy = true);
     try {
       await action();
       if (success != null && mounted) showSnack(context, success);
-      await _cubit.load(silent: true);
     } on AppException catch (e) {
       if (mounted) showSnack(context, e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _call(Lead lead) async {
-    setState(() => _busy = true);
-    try {
-      final phone = await _repo.startCall(lead.id);
-      _waitingForCallReturn = true;
-      final ok = await launchUrl(Uri(scheme: 'tel', path: phone));
-      if (!ok) {
-        _waitingForCallReturn = false;
-        if (mounted) _openOutcome(lead); // no dialer (tablet/emulator): log directly
-      }
-    } on AppException catch (e) {
-      if (mounted) showSnack(context, e.message);
-    } finally {
+      if (mounted) await _cubit.load(silent: true);
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _whatsApp(Lead lead) async {
-    final digits = (lead.phone ?? '').replaceAll(RegExp(r'\D'), '');
-    await launchUrl(Uri.parse('https://wa.me/$digits'), mode: LaunchMode.externalApplication);
-  }
-
-  Future<void> _openOutcome(Lead lead) async {
-    final needsClosure = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: false,
-      builder: (_) => CallOutcomeSheet(lead: lead, repo: _repo),
-    );
-    if (!mounted) return;
-    await _cubit.load(silent: true);
-    if (needsClosure == true && mounted) await _openClose(lead);
+    try {
+      await _repo.whatsAppClicked(lead.id);
+    } on AppException catch (e) {
+      if (mounted) showSnack(context, e.message);
+      return;
+    }
+    await launchUrl(Uri.parse('https://wa.me/${whatsAppNumber(lead.phone)}'), mode: LaunchMode.externalApplication);
   }
 
   Future<void> _openUpdate(Lead lead, {bool reopen = false}) async {
@@ -133,31 +112,21 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
     if (saved == true) await _cubit.load(silent: true);
   }
 
-  Future<void> _openClose(Lead lead) async {
-    final saved = await showModalBottomSheet<bool>(
+  Future<void> _openAssign(Lead lead, LeadPermissions can) async {
+    final done = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => CloseSaleSheet(lead: lead, repo: _repo),
+      builder: (_) => AssignSheet(lead: lead, repo: _repo, allowQueue: can.release, reasonNeeded: can.reasonNeeded),
     );
-    if (saved == true) await _cubit.load(silent: true);
-  }
-
-  Future<void> _openAssign(Lead lead) async {
-    final userId = await showModalBottomSheet<String>(
-      context: context,
-      builder: (_) => PickerSheet(
-        title: 'Assign to',
-        loader: () => _repo.branchTelecallers(lead.branchId!),
-        emptyText: 'No active telecallers in this branch',
-      ),
-    );
-    if (userId != null) await _run(() => _repo.assign(lead.id, userId), success: 'Lead assigned');
+    if (done == null || !mounted) return;
+    showSnack(context, done);
+    await _cubit.load(silent: true);
   }
 
   Future<void> _openRoute(Lead lead) async {
     final branchId = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => PickerSheet(title: 'Move to branch', loader: _repo.myBranches, emptyText: 'No branches'),
+      builder: (_) => PickerSheet(title: 'Move to branch', loader: () => _repo.routeBranches(lead.clientId), emptyText: 'No branches'),
     );
     if (branchId != null) await _run(() => _repo.route(lead.id, branchId), success: 'Lead routed');
   }
@@ -177,6 +146,8 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
                 padding: const EdgeInsets.all(16),
                 children: [
                   _header(d.lead),
+                  if (d.otherCallerUntil != null) _otherCaller(d.otherCallerUntil!),
+                  if (d.headTc != null) _headTcCard(d.lead, d.headTc!),
                   const SizedBox(height: 12),
                   _actions(d),
                   const SizedBox(height: 16),
@@ -187,7 +158,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
                 ],
               ),
             ),
-            if (_busy) const LinearProgressIndicator(),
+            if (_busy || callBusy) const LinearProgressIndicator(),
           ]),
         ),
       ),
@@ -220,11 +191,74 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
             _info('Call attempts', '${l.callAttempts}'),
             if (l.firstResponseMins != null) _info('First response', '${l.firstResponseMins} min'),
             if (l.duplicateCount > 0) _info('Enquiries', '${l.duplicateCount + 1} times'),
-            if (l.closureReason != null) _info('Closed as', l.closureReason),
+            if (l.status == 'Sale Closed') _info('Final remark', l.finalRemark),
             if (l.lostReason != null) _info('Lost reason', l.lostReason),
           ]),
         ),
       );
+
+  Widget _otherCaller(DateTime until) => Card(
+        margin: const EdgeInsets.only(top: 12),
+        color: Theme.of(context).colorScheme.errorContainer,
+        child: ListTile(
+          leading: const Icon(Icons.phone_locked),
+          title: const Text('Someone else is calling this lead'),
+          subtitle: Text('Call is available again after ${fmtTime(until)}. Pull down to refresh.'),
+        ),
+      );
+
+  /// Same steps as the web's Head Telecaller panel.
+  Widget _headTcCard(Lead l, HeadTcProgress p) {
+    Widget step(bool done, String doneText, String todoText) => ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(done ? Icons.check_circle : Icons.radio_button_unchecked, color: done ? Colors.green : Colors.orange),
+          title: Text(done ? doneText : todoText),
+        );
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.headset_mic, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Head Telecaller', style: Theme.of(context).textTheme.titleMedium)),
+            if (p.assigned) const Text('Assigned', style: TextStyle(color: Colors.green)),
+          ]),
+          if (p.pickedByOther)
+            const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.lock),
+              title: Text('Another Head Telecaller already picked this lead.'),
+            )
+          else if (!p.pickedByMe && !p.assigned)
+            const ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.info_outline),
+              title: Text('Pick this lead first. Only one Head Telecaller can qualify and assign it.'),
+            )
+          else ...[
+            step(true, 'Picked for qualification', ''),
+            step(p.called, 'First contact logged', 'Call or WhatsApp the customer'),
+            step(p.hasRemark, 'First remark saved', 'Save the first remark (Log call or Update status)'),
+            step(p.assigned, 'Assigned to a telecaller', 'Assign to a telecaller'),
+            if (p.canMarkCalled)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _busy ? null : () => _run(() => _repo.markFirstContact(l.id), success: 'First contact logged'),
+                  icon: const Icon(Icons.phone_callback),
+                  label: const Text('Mark first contact made'),
+                ),
+              ),
+          ],
+        ]),
+      ),
+    );
+  }
 
   Widget _info(String label, String? value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
@@ -246,7 +280,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
         ),
       if (can.work && l.phoneVisible && l.phone != null) ...[
         FilledButton.icon(
-          onPressed: _busy ? null : () => _call(l),
+          onPressed: _busy || callBusy || d.otherCallerUntil != null ? null : () => callLead(l),
           icon: const Icon(Icons.call),
           label: const Text('Call'),
         ),
@@ -258,7 +292,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       ],
       if (can.work) ...[
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _openOutcome(l),
+          onPressed: _busy ? null : () => openOutcome(l),
           icon: const Icon(Icons.edit_note),
           label: const Text('Log call'),
         ),
@@ -268,16 +302,16 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
           label: const Text('Update status'),
         ),
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _openClose(l),
+          onPressed: _busy ? null : () => openCloseSale(l),
           icon: const Icon(Icons.verified),
           label: const Text('Close sale'),
         ),
       ],
       if (can.assign)
         OutlinedButton.icon(
-          onPressed: _busy ? null : () => _openAssign(l),
+          onPressed: _busy || d.headTc?.canAssign == false ? null : () => _openAssign(l, can),
           icon: const Icon(Icons.person_add),
-          label: const Text('Assign'),
+          label: Text(l.assignedTo == null ? 'Assign' : 'Reassign'),
         ),
       if (can.route)
         OutlinedButton.icon(
@@ -298,11 +332,13 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
 
   Widget _timelineRow(TimelineItem t) {
     final icon = switch (t.kind) {
-      'call' => Icons.call,
-      'status_change' => Icons.swap_horiz,
-      'remark' => Icons.notes,
-      'assigned' || 'picked' => Icons.person,
-      'sale_closed' => Icons.verified,
+      'call' || 'call_logged' || 'call_clicked' || 'head_tc_called' => Icons.call,
+      'whatsapp_clicked' || 'whatsapp_logged' => Icons.chat,
+      'status' || 'status_change' || 'terminal_transition' => Icons.swap_horiz,
+      'remark' || 'remark_added' || 'ai_summary_created' => Icons.notes,
+      'follow_up_created' || 'follow_up_completed' => Icons.event,
+      'lead_assigned' || 'lead_auto_assigned' || 'head_tc_picked' || 'head_tc_assigned' => Icons.person,
+      'closed' => Icons.verified,
       're_enquiry' => Icons.replay,
       _ => Icons.circle_outlined,
     };

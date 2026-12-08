@@ -9,15 +9,42 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  supabase_flutter: ^2.8.0
+  supabase_flutter: ^2.18.3
   flutter_bloc: ^9.1.0
   url_launcher: ^6.3.1
+  app_links: ^7.2.2
   intl: ^0.20.1
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
+  shared_preferences: ^2.5.6
+  package_info_plus: ^10.2.2
+  flutter_localizations:
+    sdk: flutter
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/logo.png
+    - assets/i18n/
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+
+# App icon: the Brandvaro gold "B" from the web app (public/icon-512*.png).
+# Regenerate with: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/icon/icon-512.png"
+  adaptive_icon_background: "#0B0B0B"
+  adaptive_icon_foreground: "assets/icon/icon-512-maskable.png"
+  adaptive_icon_foreground_inset: 14
+  remove_alpha_ios: true
+  min_sdk_android: 21
