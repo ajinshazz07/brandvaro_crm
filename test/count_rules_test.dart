@@ -77,9 +77,13 @@ void main() {
       expect(now.subtract(const Duration(days: 31)).isBefore(floor), isTrue);
     });
 
-    test('Sale Closed and Lost leads are never offered', () {
-      expect(p['status']!.single, contains('"Sale Closed"'));
-      expect(p['status']!.single, contains('"Lost"'));
+    test('no closed lead is offered, because the server refuses to pick one', () {
+      // pick_lead raises lead_is_terminal for all six (is_terminal_status).
+      // The web's badge only leaves out Sale Closed and Lost, so it can show
+      // leads that fail when picked; the app deliberately does not copy that
+      // (owner decision, 8 Dec 2026).
+      expect(terminalStatuses, {'Sale Closed', 'Lost', 'Not Interested', 'No Response', 'Invalid', 'Duplicate'});
+      expect(p['status'], [terminalFilter()]);
     });
 
     test('the badge and the list use the same filter', () async {
