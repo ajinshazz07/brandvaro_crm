@@ -58,6 +58,15 @@ void main() {
     expect(canSeePhone(user(AppRole.manager), lead(assigned: 'x')), isTrue);
   });
 
+  test('WhatsApp number gets 91 when it has only 10 digits', () {
+    expect(whatsAppNumber('9000000102'), '919000000102');
+    expect(whatsAppNumber('90000 00102'), '919000000102');
+    expect(whatsAppNumber('+91 90000 00102'), '919000000102');
+    expect(whatsAppNumber('919000000102'), '919000000102');
+    expect(whatsAppNumber('+44 20 7946 0958'), '442079460958');
+    expect(whatsAppNumber(null), '');
+  });
+
   test('search text cannot change the filter', () {
     expect(cleanSearch('a,id.eq.1)%*'), 'a id.eq.1');
   });

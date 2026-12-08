@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api.dart';
 import '../../core/load_state.dart';
+import '../../core/utils/lead_rules.dart';
 import '../../core/widgets.dart';
 import '../../models/app_user.dart';
 import '../../models/lead.dart';
@@ -99,8 +100,7 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       if (mounted) showSnack(context, e.message);
       return;
     }
-    final digits = (lead.phone ?? '').replaceAll(RegExp(r'\D'), '');
-    await launchUrl(Uri.parse('https://wa.me/$digits'), mode: LaunchMode.externalApplication);
+    await launchUrl(Uri.parse('https://wa.me/${whatsAppNumber(lead.phone)}'), mode: LaunchMode.externalApplication);
   }
 
   Future<void> _openUpdate(Lead lead, {bool reopen = false}) async {

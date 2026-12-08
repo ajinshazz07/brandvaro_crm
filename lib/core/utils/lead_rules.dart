@@ -129,6 +129,13 @@ String maskPhone(String? phone) {
   return digits.length > 10 ? '+${digits.substring(0, digits.length - 10)} XXXXX $last4' : 'XXXXXX $last4';
 }
 
+/// The number for a wa.me link, which needs the country code. A 10-digit
+/// number is taken as Indian and gets 91; any other length is used as stored.
+String whatsAppNumber(String? phone) {
+  final digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
+  return digits.length == 10 ? '91$digits' : digits;
+}
+
 /// Removes characters that have meaning inside a PostgREST filter.
 String cleanSearch(String? text) =>
     (text ?? '').replaceAll(RegExp(r'[,()"\\%*_:]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
