@@ -757,7 +757,7 @@ class LeadRepository {
     final row = await api(
       () => db.from('leads').select(_columns).eq('id', leadId).isFilter('deleted_at', null).maybeSingle(),
     );
-    if (row == null) throw const AppException('This lead is not available to you any more.');
+    if (row == null) throw const NotAvailableException('This lead is not available to you any more.');
     return row;
   }
 

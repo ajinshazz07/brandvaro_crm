@@ -147,6 +147,11 @@ void main() {
       expect(find.byType(LeadDetailPage), findsOneWidget);
       expect((t.widget(find.byType(LeadDetailPage)) as LeadDetailPage).leadId, id);
       expect(find.textContaining('not available to you'), findsOneWidget);
+      // An access answer, not a network one: no cloud icon, no Retry.
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(find.byIcon(Icons.cloud_off), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      expect(find.text('Go back'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
       expect(find.byType(LeadDetailPage), findsNothing, reason: 'Back returns to the app, not out of it');

@@ -7,6 +7,7 @@ import 'package:auto_lead_pro/models/lead.dart';
 import 'package:auto_lead_pro/repositories/auth_repository.dart';
 import 'package:auto_lead_pro/repositories/lead_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -127,6 +128,10 @@ class ScreenRepo extends LeadRepository {
 
   @override
   Future<String> startCall(String leadId) async => throw AppException(callRefusal!);
+
+  var whatsAppTaps = 0;
+  @override
+  Future<void> whatsAppClicked(String leadId) async => whatsAppTaps++;
 }
 
 void main() {
@@ -233,6 +238,28 @@ void main() {
 
       expect(find.text('Someone else is calling this lead right now.'), findsOneWidget);
       expect(r.loads, 2);
+    });
+  });
+
+  group('WhatsApp button', () {
+    testWidgets('logs the tap and reloads, so the timeline shows it at once', (t) async {
+      // No app on this "phone" can open the link.
+      const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (_) async => false);
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
+      final r = ScreenRepo();
+      await t.pumpWidget(MaterialApp(
+        home: RepositoryProvider<LeadRepository>.value(value: r, child: const LeadDetailPage(leadId: 'L', user: me)),
+      ));
+      await t.pumpAndSettle();
+
+      await t.tap(find.text('WhatsApp'));
+      await t.pumpAndSettle();
+
+      expect(r.whatsAppTaps, 1);
+      expect(r.loads, 2, reason: 'the new timeline entry must appear without reopening the lead');
+      // The user is told; nothing crashes.
+      expect(find.text('Could not open WhatsApp on this phone.'), findsOneWidget);
     });
   });
 }

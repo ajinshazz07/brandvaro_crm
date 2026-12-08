@@ -15,5 +15,7 @@ class Loaded<T> extends LoadState<T> {
 
 class Failed<T> extends LoadState<T> {
   final String message;
-  const Failed(this.message);
+  /// False when trying again cannot help (the record is not available).
+  final bool canRetry;
+  const Failed(this.message, {this.canRetry = true});
 }

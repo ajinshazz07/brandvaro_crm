@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -22,6 +24,8 @@ class LeadDetailCubit extends Cubit<LoadState<LeadDetail>> {
     if (!silent) emit(const Loading());
     try {
       emit(Loaded(await _repo.detail(leadId)));
+    } on NotAvailableException catch (e) {
+      emit(Failed(e.message, canRetry: false));
     } on AppException catch (e) {
       emit(Failed(e.message));
     }
@@ -100,7 +104,16 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       if (mounted) showSnack(context, e.message);
       return;
     }
-    await launchUrl(Uri.parse('https://wa.me/${whatsAppNumber(lead.phone)}'), mode: LaunchMode.externalApplication);
+    // Show the new "WhatsApp button tapped" entry without reopening the lead.
+    unawaited(_cubit.load(silent: true));
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse('https://wa.me/${whatsAppNumber(lead.phone)}'),
+          mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // No app on this phone can open the link.
+    }
+    if (!opened && mounted) showSnack(context, 'Could not open WhatsApp on this phone.');
   }
 
   Future<void> _openUpdate(Lead lead, {bool reopen = false}) async {

@@ -13,6 +13,12 @@ class AppException implements Exception {
   String toString() => message;
 }
 
+/// The record does not exist for this user: deleted, moved, or outside their
+/// scope (row security hides those the same way). Retrying will not help.
+class NotAvailableException extends AppException {
+  const NotAvailableException(super.message);
+}
+
 /// The one shared client. Initialised once in main().
 SupabaseClient get db => Supabase.instance.client;
 
