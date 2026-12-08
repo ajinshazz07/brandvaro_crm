@@ -13,6 +13,7 @@ import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
 import 'call_flow.dart';
+import 'lead_share.dart';
 import 'sheets.dart';
 
 class LeadDetailCubit extends Cubit<LoadState<LeadDetail>> {
@@ -116,6 +117,14 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
     if (!opened && mounted) showSnack(context, 'Could not open WhatsApp on this phone.');
   }
 
+  Future<void> _share(Lead lead) async {
+    try {
+      await shareLeadText(leadShareText(lead), 'Lead: ${lead.name}');
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not open sharing on this phone.');
+    }
+  }
+
   Future<void> _openUpdate(Lead lead, {bool reopen = false}) async {
     final saved = await showModalBottomSheet<bool>(
       context: context,
@@ -148,7 +157,17 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
   Widget build(BuildContext context) {
     return BlocBuilder<LeadDetailCubit, LoadState<LeadDetail>>(
       builder: (context, state) => Scaffold(
-        appBar: AppBar(title: Text(state is Loaded<LeadDetail> ? state.data.lead.name : 'Lead')),
+        appBar: AppBar(
+          title: Text(state is Loaded<LeadDetail> ? state.data.lead.name : 'Lead'),
+          actions: [
+            if (state is Loaded<LeadDetail>)
+              IconButton(
+                tooltip: 'Share lead',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => _share(state.data.lead),
+              ),
+          ],
+        ),
         body: AsyncBody(
           state: state,
           onRetry: _cubit.load,
