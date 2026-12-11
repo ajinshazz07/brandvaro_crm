@@ -105,9 +105,11 @@ curl -X POST "https://<ref>.supabase.co/functions/v1/intake?client_id=11111111-1
 cd app
 flutter create . --project-name auto_lead_pro --org com.brandvaro --platforms android,ios
 flutter pub get
-flutter run --dart-define=SUPABASE_URL=https://<ref>.supabase.co --dart-define=SUPABASE_ANON_KEY=<anon key>
+cp env/supabase.example.json env/supabase.json   # then fill in the URL and publishable key
+flutter run --dart-define-from-file=env/supabase.json
 ```
-Only the **anon** key goes in the app. Never the service_role key.
+In Android Studio, pick the shared **Brandvaro** run setting (`.run/Brandvaro.run.xml`), which adds that flag.
+Only the **publishable (anon)** key goes in the app. Never the service_role or secret key.
 
 Android: the Call and WhatsApp buttons need this inside `<manifest>` in
 `android/app/src/main/AndroidManifest.xml`:
