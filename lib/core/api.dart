@@ -91,6 +91,9 @@ Future<T> api<T>(Future<T> Function() call) async {
     throw const AppException('Could not reach the server. Check your network and tap Retry.');
   } on AuthException catch (e) {
     connection.value = true;
+    if (e.statusCode == '429' || (e.code ?? '').contains('rate_limit')) {
+      throw const AppException('Too many requests. Wait a minute and try again.');
+    }
     throw AppException(e.message);
   } on SocketException {
     connection.value = false;

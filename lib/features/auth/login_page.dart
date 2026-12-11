@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/api.dart';
-import '../../core/widgets.dart';
 import '../../repositories/auth_repository.dart';
+import 'forgot_password_page.dart';
 import 'session_cubit.dart';
 
 class LoginPage extends StatefulWidget {
@@ -25,17 +24,13 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  Future<void> _forgotPassword() async {
-    if (_email.text.trim().isEmpty) {
-      showSnack(context, 'Type your email first, then tap Forgot password');
-      return;
-    }
-    try {
-      await context.read<AuthRepository>().sendPasswordReset(_email.text);
-      if (mounted) showSnack(context, 'Password reset link sent to your email');
-    } on AppException catch (e) {
-      if (mounted) showSnack(context, e.message);
-    }
+  void _forgotPassword() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => RepositoryProvider.value(
+        value: context.read<AuthRepository>(),
+        child: ForgotPasswordPage(initialEmail: _email.text),
+      ),
+    ));
   }
 
   @override
