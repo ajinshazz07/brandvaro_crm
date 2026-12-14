@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/call_recording.dart';
 import '../../repositories/recordings_repository.dart';
+import 'recording_player.dart';
 import 'recordings_cubit.dart';
 
 /// Opens playback for one recording (the player sheet; tests pass their own).
@@ -17,23 +18,23 @@ class RecordingsPage extends StatelessWidget {
   final RecordingFilters? filters;
   final DateTime Function()? now;
   final PlayRecording? onPlay;
-  const RecordingsPage({super.key, required this.repo, this.filters, this.now, this.onPlay});
+
+  /// The audio player for the play sheet (tests pass a quiet one).
+  final AudioEngine Function()? engine;
+  const RecordingsPage({super.key, required this.repo, this.filters, this.now, this.onPlay, this.engine});
 
   @override
   Widget build(BuildContext context) => BlocProvider(
         create: (_) => RecordingsCubit(repo, filters: filters, now: now)..load(),
         child: Scaffold(
           appBar: AppBar(title: const Text('Call recordings')),
-          body: _Body(onPlay: onPlay),
+          body: _Body(
+              onPlay: onPlay ?? (context, r) => showRecordingPlayer(context, repo: repo, recording: r, engine: engine)),
         ),
       );
 }
 
 final _day = DateFormat('d MMM');
-final _when = DateFormat('d MMM yyyy, h:mm a');
-
-/// Calls are stored in UTC; the CRM shows India time.
-String istTime(DateTime at) => _when.format(at.toUtc().add(const Duration(hours: 5, minutes: 30)));
 
 class _Body extends StatelessWidget {
   final PlayRecording? onPlay;

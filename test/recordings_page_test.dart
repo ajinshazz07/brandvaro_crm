@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:auto_lead_pro/core/api.dart';
 import 'package:auto_lead_pro/core/theme/app_theme.dart';
+import 'package:auto_lead_pro/features/recordings/recording_player.dart';
 import 'package:auto_lead_pro/features/recordings/recordings_cubit.dart';
 import 'package:auto_lead_pro/features/recordings/recordings_page.dart';
 import 'package:auto_lead_pro/models/call_recording.dart';
@@ -50,17 +51,41 @@ class FakeRepo extends RecordingsRepository {
 
   @override
   Future<RecordingFilterOptions> filterOptions(DateTime from, DateTime to) async => const RecordingFilterOptions([], []);
+
+  @override
+  Future<Uri> playUrl(String recordingId) async => Uri.parse('https://x.supabase.co/a.ogg');
+}
+
+class QuietEngine implements AudioEngine {
+  bool disposed = false;
+  int plays = 0;
+  @override
+  Future<Duration?> load(Uri url) async => const Duration(seconds: 75);
+  @override
+  Future<void> play() async => plays++;
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  Stream<Duration> get positions => const Stream.empty();
+  @override
+  Stream<void> get ended => const Stream.empty();
+  @override
+  Future<void> dispose() async => disposed = true;
 }
 
 final now = DateTime.utc(2026, 12, 14, 6);
 final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+
+QuietEngine? engine;
 
 Future<FakeRepo> open(WidgetTester t, [FakeRepo? r]) async {
   final repo = r ?? FakeRepo();
   t.view.physicalSize = const Size(360, 1600);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
-  await t.pumpWidget(MaterialApp(theme: AppTheme.dark(), home: RecordingsPage(repo: repo, now: () => now)));
+  await t.pumpWidget(MaterialApp(theme: AppTheme.dark(), home: RecordingsPage(repo: repo, now: () => now, engine: () => engine = QuietEngine())));
   return repo;
 }
 
@@ -184,6 +209,22 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    });
+
+    testWidgets('Play opens the player sheet; closing it stops the player', (t) async {
+      await open(t);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Play recording').first);
+      await t.pumpAndSettle();
+      expect(find.byType(RecordingPlayerSheet), findsOneWidget);
+      await t.tap(find.byTooltip('Play'));
+      await t.pumpAndSettle();
+      expect(engine!.plays, 1);
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(find.textContaining('Download'), findsNothing);
+      Navigator.of(t.element(find.byType(RecordingPlayerSheet))).pop();
+      await t.pumpAndSettle();
+      expect(engine!.disposed, isTrue);
     });
   });
 }

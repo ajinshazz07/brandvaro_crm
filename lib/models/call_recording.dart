@@ -2,7 +2,14 @@
 // its recording state. Field names follow docs/contracts/call-recordings.md;
 // where the server's exact name is not yet confirmed, the known alternatives
 // are read in order (see [_pick]).
+import 'package:intl/intl.dart';
+
 import '../core/utils/lead_rules.dart';
+
+final _when = DateFormat('d MMM yyyy, h:mm a');
+
+/// Calls are stored in UTC; the CRM shows India time.
+String istTime(DateTime at) => _when.format(at.toUtc().add(const Duration(hours: 5, minutes: 30)));
 
 /// Rows shown per page. The list asks for one more to know if there is a next page.
 const recordingsPageSize = 25;
