@@ -90,7 +90,7 @@ class RecordingFinder {
         _now = now ?? DateTime.now;
 
   /// Android 13+ asks for audio files; older versions for storage (see CallRecordingsChannel.kt).
-  static Future<bool> _askAndroid() async => await channel.invokeMethod<bool>('requestPermission') ?? false;
+  static Future<bool> _askAndroid() async => await channel.invokeMethod<bool>('requestPermission', {'kind': 'audio_files'}) ?? false;
 
   Future<bool> ensurePermission() async {
     bool ok;

@@ -114,6 +114,16 @@ void main() {
       expect(calls, isEmpty);
     });
 
+    test('by default it asks Android for audio-file access', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c);
+        return true;
+      });
+      expect(await RecordingFinder().ensurePermission(), isTrue);
+      expect(calls.single.method, 'requestPermission');
+      expect(calls.single.arguments, {'kind': 'audio_files'});
+    });
+
     test('copy returns the cached file path', () async {
       final f = RecordingFinder(permission: () async => true);
       final a = (await f.near(call)).single;

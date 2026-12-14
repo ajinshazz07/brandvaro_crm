@@ -1,4 +1,6 @@
 import 'package:auto_lead_pro/features/call/call_line.dart';
+import 'package:auto_lead_pro/features/call/microphone.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> fullPass() => {
@@ -10,6 +12,21 @@ Map<String, dynamic> fullPass() => {
     };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('the microphone is asked for through the app channel', () async {
+    const channel = MethodChannel('com.brandvaro.app/call_recordings');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+      calls.add(c);
+      return false;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    expect(await askMicrophone(), isFalse);
+    expect(calls.single.method, 'requestPermission');
+    expect(calls.single.arguments, {'kind': 'microphone'});
+  });
+
   group('CallPass', () {
     test('a full answer from livekit-call is read', () {
       final p = CallPass.fromJson(fullPass());
