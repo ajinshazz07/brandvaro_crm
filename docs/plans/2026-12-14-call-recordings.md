@@ -100,7 +100,7 @@ The web source is no longer on this Mac and the API schema listing is turned off
   - `logCall` uses the stored id first. It acquires a new lock only when none is stored, or when the stored one is already submitted.
   - `_closeStaleAttempts` becomes "release": it sets `locked_until = null` only, so it no longer writes `submitted_at` or `outcome`.
   - The id is removed from the store only after step 1 of the save succeeds.
-- [ ] **Step 4:** Run `flutter test`. Expected: all tests pass, including the existing 1,167.
+- [ ] **Step 4:** Run `flutter test`. Expected: all tests pass, existing ones included.
 - [ ] **Step 5:** Commit `fix: keep one call attempt per call so the recording ledger counts it once`.
 
 > Ruling needed at execution (record it): the web's `closeOutStaleAttempts` stamps leftovers. The handover asks to test it "against ledger counting before copying". This plan deliberately does **not** copy it. Task 8 checks the ledger live on the Test dealership.
