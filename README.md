@@ -153,6 +153,20 @@ assign/reassign, the Needs routing queue → route to a branch, reopen ended lea
 - A lead with no matching branch goes to **Needs routing**. It is never dropped into a random branch.
 - A picked New lead with no call after 15 minutes returns to the pool (pg_cron, every 5 minutes).
 
+## 4b. Call recordings (December 2026)
+- **One ledger row per call:** a Call tap opens one call attempt (kept across app restarts for 2 h);
+  saving the result submits that attempt, so the web's Call Recordings counts each call once.
+- **Call Recordings screen** (More tab, and six cards on the dashboard) for super admin, owner, BDM,
+  area manager, manager and head telecaller: filters, totals, 25 per page, and playback through
+  `get-recording-url` (5-minute links, renewed when they expire; no download).
+- **Phone upload (Android only):** after an answered call is saved, the app finds the phone's own
+  recording of it (Phone app call recording must be on), the staff member confirms, and it uploads
+  through the `upload-call-recording` function in `server/` (staff sign-in; the ingest secret stays
+  on the server). Uploads wait and retry for up to 48 hours; sign-out deletes waiting uploads.
+  More → "Recording uploads" lists waiting and refused ones.
+- **Not yet:** iPhone (apps cannot read call recordings there), uploads while the app is closed,
+  and LiveKit app-to-app calls with server recording.
+
 ## 5. Decisions I made where the blueprint left it open
 Confirm these with Sangeeth:
 1. **One pick rule:** 15-minute return, no owner lock.
