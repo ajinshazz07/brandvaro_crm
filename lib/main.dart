@@ -21,6 +21,9 @@ import 'repositories/notification_repository.dart';
 import 'repositories/lead_repository.dart';
 import 'repositories/settings_repository.dart';
 import 'repositories/recordings_repository.dart';
+import 'features/recordings/upload/attach_recording_sheet.dart';
+import 'features/recordings/upload/phone_audio.dart';
+import 'features/recordings/upload/upload_availability.dart';
 import 'features/recordings/upload/upload_queue.dart';
 
 Future<void> main() async {
@@ -49,13 +52,7 @@ Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) 
         RepositoryProvider(create: (_) => NotificationRepository()),
         RepositoryProvider(create: (_) => SettingsRepository(auth)),
         RepositoryProvider(create: (_) => RecordingsRepository()),
-        RepositoryProvider(
-          create: (_) => RecordingUploadQueue(
-            HttpRecordingUploader(baseUrl: SupabaseConfig.url, apiKey: SupabaseConfig.publishableKey),
-            userId: () => db.auth.currentUser?.id,
-            token: () => db.auth.currentSession?.accessToken,
-          ),
-        ),
+        RepositoryProvider(create: (_) => _phoneUploads()),
         RepositoryProvider.value(value: theme),
       ],
       child: BlocProvider(
@@ -63,6 +60,19 @@ Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) 
         child: const App(),
       ),
     );
+
+PhoneUploads _phoneUploads() {
+  final availability = UploadAvailability(baseUrl: SupabaseConfig.url, apiKey: SupabaseConfig.publishableKey);
+  return PhoneUploads(
+    queue: RecordingUploadQueue(
+      HttpRecordingUploader(baseUrl: SupabaseConfig.url, apiKey: SupabaseConfig.publishableKey),
+      userId: () => db.auth.currentUser?.id,
+      token: () => db.auth.currentSession?.accessToken,
+    ),
+    finder: RecordingFinder(),
+    available: availability.available,
+  );
+}
 
 /// Initialises Supabase once. Returns a message when the app cannot start.
 Future<String?> _startSupabase() async {
@@ -126,7 +136,7 @@ class App extends StatelessWidget {
             SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
             SignedOut() => const LoginPage(),
             SignedIn(:final user) => UploadPump(
-                queue: context.read<RecordingUploadQueue>(),
+                queue: context.read<PhoneUploads>().queue,
                 child: HomeShell(user: user, links: context.read<DeepLinks>()),
               ),
             NoRole() => const _Message(

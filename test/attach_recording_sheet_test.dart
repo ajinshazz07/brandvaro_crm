@@ -1,0 +1,220 @@
+import 'package:auto_lead_pro/features/recordings/upload/attach_recording_sheet.dart';
+import 'package:auto_lead_pro/features/recordings/upload/phone_audio.dart';
+import 'package:auto_lead_pro/features/recordings/upload/upload_queue.dart';
+import 'package:auto_lead_pro/models/call_recording.dart';
+import 'package:auto_lead_pro/models/saved_call.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+final tap = DateTime.utc(2026, 12, 15, 4, 30); // 10:00 IST
+SavedCall saved([String outcome = 'Interested']) => SavedCall(
+    attemptId: 'att1', leadId: 'L', phone: '9876543210', outcome: outcome, startedAt: tap, savedAt: tap.add(const Duration(minutes: 6)));
+
+PhoneAudio clip(String name, {int minutes = 5, int seconds = 252}) => PhoneAudio(
+    uri: 'content://media/$name', name: name, relativePath: 'Recordings/Call/', sizeBytes: 1000, durationMs: seconds * 1000,
+    addedMs: tap.add(Duration(minutes: minutes)).millisecondsSinceEpoch);
+
+class FakeFinder extends RecordingFinder {
+  List<PhoneAudio> nearList = [];
+  List<PhoneAudio> recentList = [];
+  bool allow = true;
+  final copied = <String>[];
+  Duration? askedBack;
+  FakeFinder() : super(permission: () async => true);
+
+  @override
+  Future<bool> ensurePermission() async {
+    permissionDenied = !allow;
+    return allow;
+  }
+
+  @override
+  Future<List<PhoneAudio>> near(SavedCall call) async => await ensurePermission() ? nearList : const [];
+
+  @override
+  Future<List<PhoneAudio>> recent(Duration back) async {
+    askedBack = back;
+    return await ensurePermission() ? recentList : const [];
+  }
+
+  @override
+  Future<String> copy(PhoneAudio a) async {
+    copied.add(a.uri);
+    return '/cache/${a.name}';
+  }
+}
+
+class _NoSend implements RecordingUploader {
+  @override
+  Future<int> send(UploadJob job, String accessToken) async => 200;
+}
+
+class FakeQueue extends RecordingUploadQueue {
+  final added = <String>[];
+  FakeQueue() : super(_NoSend(), userId: () => 'u', token: () => 't', autoTimer: false);
+  @override
+  Future<void> addUpload(String attemptId, String path, {int? durationSeconds}) async =>
+      added.add('upload $attemptId $path $durationSeconds');
+  @override
+  Future<void> addSkip(String attemptId) async => added.add('skip $attemptId');
+}
+
+void main() {
+  late FakeFinder finder;
+  late FakeQueue queue;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    finder = FakeFinder();
+    queue = FakeQueue();
+  });
+
+  Future<void> open(WidgetTester t, [SavedCall? call]) async {
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showAttachRecording(context, call: call ?? saved(), finder: finder, queue: queue),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('shows the consent text and the best recording with its time and length', (t) async {
+    finder.nearList = [clip('Call_9876543210.m4a')];
+    await open(t);
+    expect(find.text('The phone\'s recording of this call will be uploaded to the CRM. Only managers in your dealership can play it.'),
+        findsOneWidget);
+    expect(find.textContaining(istTime(tap.add(const Duration(minutes: 5)))), findsOneWidget);
+    expect(find.textContaining('4 min 12 s'), findsOneWidget);
+    expect(find.text('Upload'), findsOneWidget);
+    expect(find.text('Choose another'), findsOneWidget);
+    expect(find.text('Skip'), findsOneWidget);
+  });
+
+  testWidgets('Upload copies the file, queues it for this call and closes', (t) async {
+    finder.nearList = [clip('Call_a.m4a')];
+    await open(t);
+    await t.tap(find.text('Upload'));
+    await t.pumpAndSettle();
+    expect(finder.copied, ['content://media/Call_a.m4a']);
+    expect(queue.added, ['upload att1 /cache/Call_a.m4a 252']);
+    expect(find.text('Upload'), findsNothing);
+    expect(find.text('Uploading the recording…'), findsOneWidget);
+  });
+
+  testWidgets('Choose another lists the last 24 hours and uploads the one picked', (t) async {
+    finder.nearList = [clip('Call_a.m4a')];
+    finder.recentList = [clip('Call_b.m4a', minutes: -60), clip('Call_c.m4a', minutes: -120)];
+    await open(t);
+    await t.tap(find.text('Choose another'));
+    await t.pumpAndSettle();
+    expect(finder.askedBack, const Duration(hours: 24));
+    await t.tap(find.text('Call_c.m4a'));
+    await t.pumpAndSettle();
+    expect(queue.added, ['upload att1 /cache/Call_c.m4a 252']);
+  });
+
+  testWidgets('Skip queues a skip and closes', (t) async {
+    finder.nearList = [clip('Call_a.m4a')];
+    await open(t);
+    await t.tap(find.text('Skip'));
+    await t.pumpAndSettle();
+    expect(queue.added, ['skip att1']);
+    expect(find.text('Skip'), findsNothing);
+  });
+
+  testWidgets('nothing found: explains, and offers Choose another and Skip', (t) async {
+    await open(t);
+    expect(find.text('No call recording found on this phone. Is call recording turned on in your Phone app?'), findsOneWidget);
+    expect(find.text('Upload'), findsNothing);
+    expect(find.text('Choose another'), findsOneWidget);
+    expect(find.text('Skip'), findsOneWidget);
+  });
+
+  testWidgets('permission denied: explains, Allow access asks again, Skip still works', (t) async {
+    finder.allow = false;
+    finder.nearList = [clip('Call_a.m4a')];
+    await open(t);
+    expect(find.textContaining('needs access to audio files'), findsOneWidget);
+    finder.allow = true;
+    await t.tap(find.text('Allow access'));
+    await t.pumpAndSettle();
+    expect(find.text('Upload'), findsOneWidget);
+    finder.allow = false;
+    await t.tap(find.text('Skip'));
+    await t.pumpAndSettle();
+    expect(queue.added, ['skip att1']);
+  });
+
+  group('shouldOfferAttach', () {
+    Future<bool> yes() async => true;
+    Future<bool> no() async => false;
+    test('answered call on Android with the server ready: offered', () async {
+      expect(await shouldOfferAttach(saved(), platform: TargetPlatform.android, available: yes), isTrue);
+    });
+    test('unanswered outcome: not offered', () async {
+      expect(await shouldOfferAttach(saved('Busy'), platform: TargetPlatform.android, available: yes), isFalse);
+    });
+    test('iOS: not offered', () async {
+      expect(await shouldOfferAttach(saved(), platform: TargetPlatform.iOS, available: yes), isFalse);
+    });
+    test('server function not deployed: not offered', () async {
+      expect(await shouldOfferAttach(saved(), platform: TargetPlatform.android, available: no), isFalse);
+    });
+    test('no call: not offered', () async {
+      expect(await shouldOfferAttach(null, platform: TargetPlatform.android, available: yes), isFalse);
+    });
+  });
+
+  group('offerRecordingAfterSave', () {
+    Future<void> run(WidgetTester t, {SavedCall? before, SavedCall? after, bool provide = true, bool ready = true}) async {
+      final button = Builder(
+        builder: (context) => TextButton(
+          onPressed: () => offerRecordingAfterSave(context, before: before, after: after, platform: TargetPlatform.android),
+          child: const Text('saved'),
+        ),
+      );
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: provide
+              ? RepositoryProvider.value(
+                  value: PhoneUploads(queue: queue, finder: finder, available: () async => ready),
+                  child: button,
+                )
+              : button,
+        ),
+      ));
+      await t.tap(find.text('saved'));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('a newly saved answered call opens the sheet', (t) async {
+      await run(t, after: saved());
+      expect(find.text(recordingConsentText), findsOneWidget);
+    });
+
+    testWidgets('no new save (sheet cancelled or failed): nothing opens', (t) async {
+      final s = saved();
+      await run(t, before: s, after: s);
+      expect(find.text(recordingConsentText), findsNothing);
+    });
+
+    testWidgets('server not ready: nothing opens', (t) async {
+      await run(t, after: saved(), ready: false);
+      expect(find.text(recordingConsentText), findsNothing);
+    });
+
+    testWidgets('screens without phone uploads (tests, other hosts): nothing opens, no error', (t) async {
+      await run(t, after: saved(), provide: false);
+      expect(find.text(recordingConsentText), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  });
+}

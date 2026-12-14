@@ -220,7 +220,14 @@ class RecordingUploadQueue {
     final jobs = [for (final j in await _load()) if (j.attemptId != job.attemptId) j, job];
     await _save(jobs);
     _state(job.attemptId, const UploadState(UploadPhase.queued));
-    await process();
+    unawaited(process());
+  }
+
+  /// Completes when the current sending run (if any) has finished.
+  Future<void> get idle async {
+    while (_running != null) {
+      await _running;
+    }
   }
 
   /// Sends every due job once. Calls while a run is going join that run.

@@ -21,6 +21,7 @@ import '../settings/settings_page.dart';
 import '../work_queue/work_queue_page.dart';
 import '../workboard/workboard_page.dart';
 import '../../core/i18n/app_language.dart';
+import '../recordings/upload/recording_uploads_page.dart';
 import '../recordings/recordings_page.dart';
 import '../../repositories/recordings_repository.dart';
 
@@ -167,6 +168,7 @@ class _HomeShellState extends State<HomeShell> {
               theme: context.read<ThemeController>(),
               onSignOut: context.read<SessionCubit>().signOut,
               top: [
+                const RecordingUploadsTile(),
                 if (u.hasFollowUpPages) ...[
                   ListTile(
                     leading: const Icon(Icons.calendar_month_outlined),

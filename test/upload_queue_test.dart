@@ -42,10 +42,20 @@ void main() {
   });
   tearDown(() async => dir.delete(recursive: true));
 
+  test('adding returns once queued, without waiting for the network', () async {
+    up.gate = Completer();
+    final q = make();
+    await q.addUpload('att9', await file('a.m4a'));
+    expect((await q.pending()).single.attemptId, 'att9');
+    up.gate!.complete();
+    await q.idle;
+    expect(await q.pending(), isEmpty);
+  });
+
   test('an upload is hashed, sent with the attempt id, then its cached file is deleted', () async {
     final q = make();
     final path = await file('a.m4a');
-    await q.addUpload('att1', path, durationSeconds: 61);
+    await q.addUpload('att1', path, durationSeconds: 61); await RecordingUploadQueue.active!.idle;
     expect(up.sent.single.attemptId, 'att1');
     expect(up.sent.single.kind, 'upload');
     expect(up.sent.single.sha256, hasLength(64));
@@ -57,7 +67,7 @@ void main() {
 
   test('a skip is sent without a file', () async {
     final q = make();
-    await q.addSkip('att2');
+    await q.addSkip('att2'); await RecordingUploadQueue.active!.idle;
     expect(up.sent.single.kind, 'skip');
     expect(up.sent.single.path, isNull);
   });
@@ -66,7 +76,7 @@ void main() {
     up.answers.add(409);
     final q = make();
     final path = await file('a.m4a');
-    await q.addUpload('att1', path);
+    await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
     expect(q.states.value['att1']!.phase, UploadPhase.failed);
     expect(q.states.value['att1']!.message, 'This call already has a recording, or this file is attached to another call.');
     expect(File(path).existsSync(), isFalse);
@@ -77,7 +87,7 @@ void main() {
     test('$status: retried later with growing waits', () async {
       up.answers.addAll([status, status]);
       final q = make();
-      await q.addUpload('att1', await file('a.m4a'));
+      await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
       var job = (await q.pending()).single;
       expect(job.attempts, 1);
       expect(job.nextAt, clock.add(const Duration(minutes: 2)));
@@ -100,7 +110,7 @@ void main() {
   test('401: waits for sign-in without counting a try', () async {
     up.answers.add(401);
     final q = make();
-    await q.addUpload('att1', await file('a.m4a'));
+    await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
     final job = (await q.pending()).single;
     expect(job.attempts, 0);
     expect(q.states.value['att1']!.phase, UploadPhase.queued);
@@ -116,7 +126,7 @@ void main() {
       up.answers.add(status);
       final q = make();
       final path = await file('a.m4a');
-      await q.addUpload('att1', path);
+      await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
       expect(q.states.value['att1']!.message, message);
       expect(File(path).existsSync(), isFalse);
       expect(await q.pending(), isEmpty);
@@ -128,7 +138,7 @@ void main() {
     up.answers.addAll([503, 503]);
     final q = make();
     final path = await file('a.m4a');
-    await q.addUpload('att1', path);
+    await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
     clock = clock.add(const Duration(hours: 49));
     await q.process();
     expect(q.states.value['att1']!.message, 'Upload gave up after 48 hours.');
@@ -138,7 +148,7 @@ void main() {
 
   test('jobs survive an app restart', () async {
     up.answers.add(0);
-    await make().addUpload('att1', await file('a.m4a'));
+    await make().addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
     clock = clock.add(const Duration(minutes: 5));
     final again = make();
     await again.process();
@@ -148,7 +158,7 @@ void main() {
 
   test("another person's jobs are not sent", () async {
     up.answers.add(0);
-    await make().addUpload('att1', await file('a.m4a'));
+    await make().addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
     user = 'u2';
     clock = clock.add(const Duration(minutes: 5));
     await make().process();
@@ -159,7 +169,7 @@ void main() {
     up.answers.add(0);
     final q = make();
     final path = await file('a.m4a');
-    await q.addUpload('att1', path);
+    await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
     await RecordingUploadQueue.clearStored();
     expect(File(path).existsSync(), isFalse);
     expect(await make().pending(), isEmpty);
@@ -177,7 +187,7 @@ void main() {
   test('two runs at the same time send each job once', () async {
     up.answers.add(0);
     final q = make();
-    await q.addUpload('att1', await file('a.m4a'));
+    await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
     clock = clock.add(const Duration(minutes: 5));
     up.gate = Completer();
     final a = q.process(), b = q.process();
