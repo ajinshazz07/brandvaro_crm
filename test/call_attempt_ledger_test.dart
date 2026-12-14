@@ -46,6 +46,9 @@ var leadStatus = 'New';
 
 /// Bodies sent to the livekit-call function, and how it answers.
 late List<Map<String, dynamic>> callServer;
+
+/// Timeline rows written (lead_activity inserts), by kind.
+late List<String> activity;
 var callServerStatus = 200;
 Map<String, dynamic>? callServerError;
 
@@ -64,6 +67,13 @@ http.Response handle(http.Request r) {
     return json({'ok': true, 'attempt_id': id}, r);
   }
   if (p.endsWith('/branch_has_active_head_tc')) return json(false, r);
+  if (p.endsWith('/lead_activity') && m == 'POST') {
+    final b = jsonDecode(r.body);
+    for (final row in b is List ? b : [b]) {
+      activity.add('${(row as Map)['kind']}');
+    }
+    return json([], r, 201);
+  }
   if (p.endsWith('/functions/v1/livekit-call')) {
     final body = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
     callServer.add(body);
@@ -169,6 +179,7 @@ void main() {
     failNextRelease = false;
     loseNextSaveAnswer = false;
     callServer = [];
+    activity = [];
     callServerStatus = 200;
     callServerError = null;
     leadStatus = 'New';
@@ -347,6 +358,31 @@ void main() {
       callServerStatus = 503;
       await expectLater(LeadRepository(FakeAuth()).startAppCall('L'),
           throwsA(isA<AppException>().having((e) => e.message, 'message', 'The call server did not respond. Retry.')));
+    });
+
+    test('a start the call server refused leaves no "call" on the timeline', () async {
+      callServerStatus = 503;
+      await expectLater(LeadRepository(FakeAuth()).startAppCall('L'), throwsA(isA<AppException>()));
+      expect(activity, isNot(contains('call_clicked')));
+    });
+
+    test('a started app call writes the call to the timeline', () async {
+      await LeadRepository(FakeAuth()).startAppCall('L');
+      expect(activity, contains('call_clicked'));
+    });
+
+    test('abandoning an app call that never connected releases its attempt', () async {
+      final repo = LeadRepository(FakeAuth());
+      await repo.startAppCall('L');
+      final abandoned = attempts.keys.single;
+      await repo.abandonAppCall('L');
+      expect(leadWideUpdates.last, {'locked_until': null});
+
+      // A later Log call (even after a restart) must not reuse it as an app call.
+      final again = LeadRepository(FakeAuth());
+      await again.logCall(lead: sampleLead(), outcome: 'Connected', remarks: 'called from my phone', nextFollowup: DateTime.now().add(const Duration(days: 1)));
+      expect(attempts[abandoned]!['submitted'], isFalse);
+      expect(again.lastSavedCall('L')!.viaApp, isFalse);
     });
 
     test('end tells the call server which attempt ended', () async {

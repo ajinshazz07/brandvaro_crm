@@ -40,12 +40,16 @@ class FakeLine implements CallLine {
   final controller = StreamController<LineEvent>.broadcast();
   CallPass? connectedWith;
   AppException? refuse;
+  Completer<void>? connectGate;
   var hangUps = 0;
   bool? muted, speaker;
   @override
   Stream<LineEvent> get events => controller.stream;
   @override
   Future<void> connect(CallPass pass) async {
+    if (connectGate != null) await connectGate!.future;
+    // Like LiveKitLine: a hang-up during connect makes connect fail.
+    if (hangUps > 0) throw const AppException('The call was ended.');
     if (refuse != null) throw refuse!;
     connectedWith = pass;
   }
@@ -61,12 +65,20 @@ class FakeLine implements CallLine {
 class ScreenRepo extends LeadRepository {
   ScreenRepo() : super(FakeAuth());
   String? refusal;
-  final ended = <String>[];
+  Completer<void>? startGate;
+  var starts = 0;
+  final ended = <String>[], abandoned = <String>[];
   @override
-  Future<CallPass> startAppCall(String leadId) async =>
-      refusal != null ? throw AppException(refusal!) : CallPass.fromJson(passJson);
+  Future<CallPass> startAppCall(String leadId) async {
+    starts++;
+    if (startGate != null) await startGate!.future;
+    return refusal != null ? throw AppException(refusal!) : CallPass.fromJson(passJson);
+  }
+
   @override
   Future<void> endAppCall(String attemptId) async => ended.add(attemptId);
+  @override
+  Future<void> abandonAppCall(String leadId) async => abandoned.add(leadId);
 }
 
 class SavingRepo extends LeadRepository {
@@ -89,23 +101,43 @@ class SavingRepo extends LeadRepository {
 }
 
 void main() {
-  Future<(Future<int?>, FakeLine, ScreenRepo)> open(WidgetTester t, {String? refusal, AppException? lineRefuses}) async {
-    final line = FakeLine()..refuse = lineRefuses;
-    final repo = ScreenRepo()..refusal = refusal;
+  late List<bool> screenOn;
+  setUp(() => screenOn = []);
+
+  Future<(Future<int?>, FakeLine, ScreenRepo)> open(WidgetTester t,
+      {String? refusal, AppException? lineRefuses, bool mic = true, Completer<void>? startGate, Completer<void>? connectGate}) async {
+    final line = FakeLine()
+      ..refuse = lineRefuses
+      ..connectGate = connectGate;
+    final repo = ScreenRepo()
+      ..refusal = refusal
+      ..startGate = startGate;
     late Future<int?> result;
     await t.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Builder(
           builder: (context) => TextButton(
             onPressed: () => result = Navigator.of(context)
-                .push<int>(MaterialPageRoute(builder: (_) => AppCallPage(lead: sampleLead(), repo: repo, line: line))),
+                .push<int>(MaterialPageRoute(
+                    builder: (_) => AppCallPage(
+                        lead: sampleLead(),
+                        repo: repo,
+                        line: line,
+                        askMicrophone: () async => mic,
+                        keepScreenOn: (on) async => screenOn.add(on)))),
             child: const Text('go'),
           ),
         ),
       ),
     ));
     await t.tap(find.text('go'));
-    await t.pumpAndSettle();
+    if (startGate != null || connectGate != null) {
+      // A spinner keeps animating while held: settle the page route only.
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+    } else {
+      await t.pumpAndSettle();
+    }
     return (result, line, repo);
   }
 
@@ -175,14 +207,61 @@ void main() {
     expect(repo.ended, isEmpty);
   });
 
-  testWidgets('microphone refused after the room was opened: the room is closed, no result form', (t) async {
-    final (result, _, repo) =
-        await open(t, lineRefuses: const AppException('Allow microphone access in Settings to make app calls.'));
+  testWidgets('microphone refused: asked before anything starts, so no lock, no room, no result form', (t) async {
+    final (result, _, repo) = await open(t, mic: false);
     expect(find.text('Allow microphone access in Settings to make app calls.'), findsOneWidget);
-    expect(repo.ended, ['A1'], reason: 'the server room must not stay open');
+    expect(repo.starts, 0);
+    expect(repo.ended, isEmpty);
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
     expect(await result, isNull);
+  });
+
+  testWidgets('connecting fails after the room was opened: the room is closed once and the attempt released', (t) async {
+    final (result, _, repo) = await open(t, lineRefuses: const AppException('Could not connect the call. Check your network and try again.'));
+    expect(find.text('Could not connect the call. Check your network and try again.'), findsOneWidget);
+    expect(repo.ended, ['A1']);
+    expect(repo.abandoned, ['L']);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    expect(await result, isNull);
+  });
+
+  testWidgets('End while the call is still starting: nothing is left open once the start comes back', (t) async {
+    final gate = Completer<void>();
+    final (result, line, repo) = await open(t, startGate: gate);
+    await t.tap(find.text('End call'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(await result, isNull, reason: 'never connected: no result form');
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(line.connectedWith, isNull, reason: 'must not join (no hidden live microphone)');
+    expect(repo.ended, ['A1'], reason: 'the room the late start opened is closed');
+    expect(repo.abandoned, ['L']);
+  });
+
+  testWidgets('End while connecting: the room is closed exactly once, no result form', (t) async {
+    final gate = Completer<void>();
+    final (result, line, repo) = await open(t, connectGate: gate);
+    await t.tap(find.text('End call'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(await result, isNull);
+    expect(repo.ended, ['A1']);
+    expect(repo.abandoned, ['L']);
+    expect(line.hangUps, greaterThanOrEqualTo(1));
+  });
+
+  testWidgets('the call starts on the earpiece, and the screen stays on only during the call', (t) async {
+    final (_, line, _) = await open(t);
+    expect(line.speaker, isFalse, reason: 'the phone may still prefer the loudspeaker from an earlier call');
+    expect(screenOn, [true]);
+    await t.tap(find.text('End call'));
+    await t.pumpAndSettle();
+    expect(screenOn, [true, false]);
   });
 
   testWidgets('the testing join-pass button is not there in normal builds', (t) async {

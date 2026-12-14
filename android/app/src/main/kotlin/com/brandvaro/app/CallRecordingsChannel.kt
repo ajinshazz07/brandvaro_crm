@@ -43,6 +43,12 @@ class CallRecordingsChannel(private val activity: Activity, messenger: BinaryMes
 
     init {
         MethodChannel(messenger, NAME).setMethodCallHandler { call, result ->
+            if (call.method == "keepScreenOn") {
+                val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                if (call.argument<Boolean>("on") == true) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+                result.success(null)
+                return@setMethodCallHandler
+            }
             if (call.method == "requestPermission") {
                 val permission = permissionFor(call.argument<String>("kind"))
                 when {

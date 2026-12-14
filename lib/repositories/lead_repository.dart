@@ -362,12 +362,30 @@ class LeadRepository {
     final row = await _row(leadId);
     final attempt = await _acquireLock(leadId);
     await _remember(leadId, attempt, viaApp: true);
+    final CallPass pass;
+    try {
+      pass = CallPass.fromJson(await _callServer('start', attempt));
+    } on FormatException catch (e) {
+      await abandonAppCall(leadId);
+      throw AppException(e.message);
+    } on AppException {
+      await abandonAppCall(leadId);
+      rethrow;
+    }
+    // Only a call that really started goes on the timeline.
     await _log(row, 'call_clicked', 'App call button tapped');
     await _markHeadTcContact(row);
+    return pass;
+  }
+
+  /// An app call that never connected: forget its attempt (so a later Log
+  /// call is not tied to it) and release the lock. Never throws.
+  Future<void> abandonAppCall(String leadId) async {
+    await _forget(leadId);
     try {
-      return CallPass.fromJson(await _callServer('start', attempt));
-    } on FormatException catch (e) {
-      throw AppException(e.message);
+      await _releaseOtherAttempts(leadId);
+    } on AppException {
+      // The 90-second lock expires by itself.
     }
   }
 

@@ -9,6 +9,7 @@ import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
 import 'call_line.dart';
 import 'livekit_line.dart';
+import 'microphone.dart';
 
 enum _Stage { starting, waiting, talking, failed }
 
@@ -19,7 +20,13 @@ class AppCallPage extends StatefulWidget {
   final Lead lead;
   final LeadRepository repo;
   final CallLine? line;
-  const AppCallPage({super.key, required this.lead, required this.repo, this.line});
+
+  /// Asked before anything starts (no lock, no room when refused).
+  final Future<bool> Function()? askMicrophone;
+
+  /// Keeps the screen on while the call screen is open.
+  final Future<void> Function(bool on)? keepScreenOn;
+  const AppCallPage({super.key, required this.lead, required this.repo, this.line, this.askMicrophone, this.keepScreenOn});
 
   @override
   State<AppCallPage> createState() => _AppCallPageState();
@@ -35,13 +42,23 @@ class _AppCallPageState extends State<AppCallPage> {
   String? _message;
   var _muted = false, _speaker = false, _ending = false, _connected = false;
 
+  late final Future<void> Function(bool) _screen = widget.keepScreenOn ?? keepScreenOn;
+
   @override
   void initState() {
     super.initState();
+    unawaited(_screen(true).catchError((Object _) {}));
     _start();
   }
 
+  /// Ended (End call) or closed while starting: stop and tidy up.
+  bool get _stopped => _ending || !mounted;
+
   Future<void> _start() async {
+    final mic = await (widget.askMicrophone ?? askMicrophone)().catchError((Object _) => false);
+    if (_stopped) return;
+    if (!mic) return _fail('Allow microphone access in Settings to make app calls.');
+
     CallPass pass;
     try {
       pass = await widget.repo.startAppCall(widget.lead.id);
@@ -50,17 +67,32 @@ class _AppCallPageState extends State<AppCallPage> {
     } catch (_) {
       return _fail('The call could not start. Please try again.');
     }
+    if (_stopped) return _close(pass); // End was tapped while starting
     _pass = pass;
     try {
       _sub = _line.events.listen(_onEvent);
       await _line.connect(pass);
-      _connected = true;
-      if (mounted && _stage == _Stage.starting) setState(() => _stage = _Stage.waiting);
     } catch (e) {
-      // The room exists on the server: close it, so nothing is left recording.
-      unawaited(widget.repo.endAppCall(pass.attemptId).catchError((Object _) {}));
-      _fail(e is AppException ? e.message : 'The call could not start. Please try again.');
+      if (_ending) return; // End already closed the room
+      await _close(pass);
+      return _fail(e is AppException ? e.message : 'The call could not start. Please try again.');
     }
+    if (_stopped) {
+      // End was tapped while connecting (it already closed the room).
+      await _line.hangUp().catchError((Object _) {});
+      return;
+    }
+    _connected = true;
+    await _line.setSpeaker(false).catchError((Object _) {}); // earpiece first
+    if (mounted && _stage == _Stage.starting) setState(() => _stage = _Stage.waiting);
+  }
+
+  /// A call that never connected: leave the room, close it on the server and
+  /// release the attempt, so nothing stays open or recording.
+  Future<void> _close(CallPass pass) async {
+    await _line.hangUp().catchError((Object _) {});
+    await widget.repo.endAppCall(pass.attemptId).catchError((Object _) {});
+    await widget.repo.abandonAppCall(widget.lead.id);
   }
 
   void _fail(String message) {
@@ -93,7 +125,8 @@ class _AppCallPageState extends State<AppCallPage> {
     setState(() => _ending = true);
     _talk.stop();
     _tick?.cancel();
-    final pass = _pass;
+    final pass = _pass, connected = _connected;
+    final nav = Navigator.of(context);
     try {
       await _line.hangUp();
     } catch (_) {}
@@ -101,12 +134,15 @@ class _AppCallPageState extends State<AppCallPage> {
       try {
         await widget.repo.endAppCall(pass.attemptId);
       } catch (_) {}
+      if (!connected) await widget.repo.abandonAppCall(widget.lead.id);
     }
-    if (mounted) Navigator.of(context).pop(_connected ? _talk.elapsed.inSeconds : null);
+    // Pass still pending: _start closes whatever the late start opens.
+    if (mounted) nav.pop(connected ? _talk.elapsed.inSeconds : null);
   }
 
   @override
   void dispose() {
+    unawaited(_screen(false).catchError((Object _) {}));
     _tick?.cancel();
     _sub?.cancel();
     if (!_ending) _line.hangUp().catchError((Object _) {});
@@ -129,7 +165,7 @@ class _AppCallPageState extends State<AppCallPage> {
     final live = _stage == _Stage.waiting || _stage == _Stage.talking;
     final theme = Theme.of(context);
     return PopScope(
-      canPop: false, // leaving must go through End call, so the room is closed
+      canPop: _stage == _Stage.failed, // otherwise leaving must go through End call, so the room is closed
       child: Scaffold(
         body: SafeArea(
           child: Padding(
