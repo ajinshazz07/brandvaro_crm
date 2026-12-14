@@ -134,6 +134,12 @@ void main() {
         final user = auth.me_;
         expect(find.byType(user.isFieldStaff ? WorkboardPage : DashboardPage), findsOneWidget);
         if (!user.isFieldStaff) expect(find.text(user.homeTitle), findsOneWidget);
+        if (!user.isFieldStaff) {
+          await t.scrollUntilVisible(find.text('Revenue Analytics'), 400,
+              scrollable: find.descendant(of: find.byType(DashboardPage), matching: find.byType(Scrollable)).first);
+          expect(find.text('CALL RECORDINGS · LAST 30 DAYS'), user.canPlayRecordings ? findsOneWidget : findsNothing,
+              reason: 'recording cards');
+        }
         final pages = {'Leads': LeadListPage, 'Today & Missed': WorkQueuePage, 'Notifications': NotificationsPage, 'More': SettingsPage};
         for (final tab in tabsFor(user).skip(1)) {
           await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tab.label)));

@@ -17,6 +17,9 @@ import 'dashboard_cubit.dart';
 import 'widgets/kit.dart';
 import 'widgets/sections.dart';
 import '../../core/i18n/app_language.dart';
+import '../recordings/recordings_page.dart';
+import '../../repositories/recordings_repository.dart';
+import 'widgets/recording_cards.dart';
 
 class DashboardPage extends StatelessWidget {
   final AppUser user; // narrowed to the chosen dealership, not the branch
@@ -121,6 +124,13 @@ class _Connected extends StatelessWidget {
           }
           cubit.refresh(full: false);
         },
+        recordings: user.canPlayRecordings
+            ? RecordingCards(
+                repo: context.read<RecordingsRepository>(),
+                onOpen: (f) => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => RecordingsPage(repo: context.read<RecordingsRepository>(), filters: f))),
+              )
+            : null,
         onOpenList: (metric, title) async {
           await Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => LeadListPage(metric: metric, title: title, user: user, branchId: s.branchId, standalone: true),
@@ -144,9 +154,12 @@ class DashboardView extends StatelessWidget {
   final VoidCallback onOpenSettings, onAddLead;
   final void Function(String metric, String title) onOpenList;
 
+  /// Call recording cards, for roles that may play recordings.
+  final Widget? recordings;
+
   const DashboardView({
     super.key, required this.user, required this.state, required this.onRefresh, required this.onBranch, this.onClient, this.onDistribute,
-    required this.onOpenSettings, required this.onAddLead, required this.onOpenList,
+    required this.onOpenSettings, required this.onAddLead, required this.onOpenList, this.recordings,
   });
 
   @override
@@ -283,6 +296,7 @@ class DashboardView extends StatelessWidget {
         Briefing(c, s.enquiries.data),
       ]),
       gap,
+      if (recordings != null) ...[recordings!, gap],
       RevenueSection(s.revenue, wide: wide, onRetry: onRefresh),
       gap,
       TeamSection(s.board, wide: wide, onRetry: onRefresh),

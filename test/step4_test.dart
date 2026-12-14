@@ -12,6 +12,7 @@ import 'package:auto_lead_pro/repositories/auth_repository.dart';
 import 'package:auto_lead_pro/repositories/dashboard_repository.dart';
 import 'package:auto_lead_pro/repositories/notification_repository.dart';
 import 'package:auto_lead_pro/repositories/lead_repository.dart';
+import 'package:auto_lead_pro/repositories/recordings_repository.dart';
 import 'package:auto_lead_pro/repositories/settings_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -131,6 +132,7 @@ void main() {
         RepositoryProvider(create: (_) => DashboardRepository()),
         RepositoryProvider(create: (_) => NotificationRepository()),
         RepositoryProvider(create: (_) => SettingsRepository(auth)),
+        RepositoryProvider(create: (_) => RecordingsRepository()),
         RepositoryProvider.value(value: ThemeController(ThemeMode.dark)),
       ],
       child: BlocProvider(create: (_) => SessionCubit(auth), child: MaterialApp(theme: AppTheme.dark(), home: HomeShell(user: auth.base))),
