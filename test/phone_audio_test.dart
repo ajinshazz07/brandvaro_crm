@@ -1,0 +1,119 @@
+import 'package:auto_lead_pro/features/recordings/upload/phone_audio.dart';
+import 'package:auto_lead_pro/models/saved_call.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final tap = DateTime(2026, 12, 15, 10, 0);
+final call = SavedCall(
+    attemptId: 'a1', leadId: 'L', phone: '+91 98765 43210', outcome: 'Interested', startedAt: tap, savedAt: tap.add(const Duration(minutes: 6)));
+
+PhoneAudio audio(String name,
+        {String path = 'Recordings/Call/', Duration after = const Duration(minutes: 5), int seconds = 240, int size = 2000000}) =>
+    PhoneAudio(
+      uri: 'content://media/external/audio/media/${name.hashCode}',
+      name: name,
+      relativePath: path,
+      sizeBytes: size,
+      durationMs: seconds * 1000,
+      addedMs: tap.add(after).millisecondsSinceEpoch,
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('rankCandidates', () {
+    test('a file named with the lead number beats a closer one without it', () {
+      final withNumber = audio('Call recording Ravi_+919876543210_20261215.m4a', after: const Duration(minutes: 6));
+      final closer = audio('Call recording 20261215_100400.m4a', after: const Duration(minutes: 4));
+      expect(rankCandidates([closer, withNumber], call).first, withNumber);
+    });
+
+    test('otherwise the one closest to the call comes first', () {
+      final far = audio('Call_a.m4a', after: const Duration(minutes: 9));
+      final near = audio('Call_b.m4a', after: const Duration(minutes: 5));
+      expect(rankCandidates([far, near], call), [near, far]);
+    });
+
+    test('drops voice notes, music and downloads', () {
+      expect(rankCandidates([audio('PTT-20261215-WA0003.opus', path: 'Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes/')], call), isEmpty);
+      expect(rankCandidates([audio('song.mp3', path: 'Music/')], call), isEmpty);
+      expect(rankCandidates([audio('recording.m4a', path: 'Download/')], call), isEmpty);
+    });
+
+    test('drops clips under 3 seconds, files over 50 MB and recordings from before the Call tap', () {
+      expect(rankCandidates([audio('Call_short.m4a', seconds: 2)], call), isEmpty);
+      expect(rankCandidates([audio('Call_big.m4a', size: 60 * 1024 * 1024)], call), isEmpty);
+      expect(rankCandidates([audio('Call_previous.m4a', after: const Duration(minutes: -10))], call), isEmpty);
+    });
+
+    test('a call logged without a Call tap looks back 15 minutes before saving', () {
+      final logged = SavedCall(attemptId: 'a', leadId: 'L', phone: '', outcome: 'Connected', startedAt: tap, savedAt: tap);
+      final before = audio('Call_x.m4a', after: const Duration(minutes: -12));
+      expect(rankCandidates([before], logged), [before]);
+      expect(searchFrom(logged), tap.subtract(const Duration(minutes: 15)));
+      expect(searchFrom(call), tap.subtract(const Duration(minutes: 2)));
+    });
+
+    test('call-recorder folders of common phones are recognised', () {
+      for (final p in ['Recordings/Call/', 'MIUI/sound_recorder/call_rec/', 'Recordings/Call recordings/', 'Music/Recordings/Call Recordings/']) {
+        expect(audio('x.m4a', path: p).looksLikeCallRecording, isTrue, reason: p);
+      }
+    });
+  });
+
+  group('RecordingFinder', () {
+    const channel = MethodChannel('com.brandvaro.app/call_recordings');
+    late List<MethodCall> calls;
+    setUp(() {
+      calls = [];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c);
+        if (c.method == 'copyToCache') return '/cache/recordings/x.m4a';
+        return [
+          {
+            'uri': 'content://1',
+            'name': 'Call_+919876543210.m4a',
+            'relativePath': 'Recordings/Call/',
+            'sizeBytes': 1000,
+            'durationMs': 60000,
+            'addedMs': tap.add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+          }
+        ];
+      });
+    });
+    tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    test('near asks the phone for the call window and ranks the answer', () async {
+      final f = RecordingFinder(permission: () async => true);
+      final found = await f.near(call);
+      expect(calls.single.method, 'find');
+      expect(calls.single.arguments, {
+        'fromMs': tap.subtract(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        'toMs': call.savedAt.add(const Duration(minutes: 10)).millisecondsSinceEpoch,
+      });
+      expect(found.single.name, 'Call_+919876543210.m4a');
+      expect(found.single.sizeBytes, 1000);
+    });
+
+    test('permission denied: nothing found, and it says so', () async {
+      final f = RecordingFinder(permission: () async => false);
+      expect(await f.near(call), isEmpty);
+      expect(f.permissionDenied, isTrue);
+      expect(calls, isEmpty);
+    });
+
+    test('copy returns the cached file path', () async {
+      final f = RecordingFinder(permission: () async => true);
+      final a = (await f.near(call)).single;
+      expect(await f.copy(a), '/cache/recordings/x.m4a');
+      expect(calls.last.arguments, {'uri': 'content://1'});
+    });
+
+    test('recent lists call recordings of the last day, newest first', () async {
+      final f = RecordingFinder(permission: () async => true, now: () => tap.add(const Duration(hours: 1)));
+      final list = await f.recent(const Duration(hours: 24));
+      expect(calls.single.arguments['fromMs'], tap.add(const Duration(hours: 1)).subtract(const Duration(hours: 24)).millisecondsSinceEpoch);
+      expect(list, hasLength(1));
+    });
+  });
+}
