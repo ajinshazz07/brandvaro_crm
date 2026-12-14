@@ -240,4 +240,41 @@ void main() {
     expect(lockCalls, 1);
     expect(savedCount, 1);
   });
+
+  group('lastSavedCall', () {
+    test('an answered call remembers its attempt and when Call was tapped', () async {
+      final repo = LeadRepository(FakeAuth());
+      final tapped = DateTime.now();
+      await repo.startCall('L');
+      final opened = attempts.keys.single;
+      await repo.logCall(lead: sampleLead(), outcome: 'Interested', remarks: 'wants a test drive', nextFollowup: DateTime.now().add(const Duration(days: 1)));
+
+      final c = repo.lastSavedCall('L')!;
+      expect(c.attemptId, opened);
+      expect(c.leadId, 'L');
+      expect(c.phone, '9876543210');
+      expect(c.outcome, 'Interested');
+      expect(c.answered, isTrue);
+      expect(c.startedAt.difference(tapped).inSeconds.abs(), lessThanOrEqualTo(1));
+      expect(c.savedAt.isBefore(c.startedAt), isFalse);
+    });
+
+    test('a busy line is not an answered call', () async {
+      final repo = LeadRepository(FakeAuth());
+      await repo.startCall('L');
+      await repo.logCall(lead: sampleLead(), outcome: 'Busy', remarks: 'line busy now');
+      expect(repo.lastSavedCall('L')!.answered, isFalse);
+    });
+
+    test('without a Call tap the call starts when it was saved', () async {
+      final repo = LeadRepository(FakeAuth());
+      await repo.logCall(lead: sampleLead(), outcome: 'Connected', remarks: 'spoke briefly', nextFollowup: DateTime.now().add(const Duration(days: 1)));
+      final c = repo.lastSavedCall('L')!;
+      expect(c.startedAt, c.savedAt);
+    });
+
+    test('nothing saved, nothing remembered', () {
+      expect(LeadRepository(FakeAuth()).lastSavedCall('L'), isNull);
+    });
+  });
 }

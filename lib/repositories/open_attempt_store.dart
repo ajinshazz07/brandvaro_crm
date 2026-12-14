@@ -11,13 +11,16 @@ class OpenAttemptStore {
   /// The server only accepts a call for an attempt up to 2 hours old.
   static const maxAge = Duration(hours: 2);
 
-  Future<String?> get(String userId, String leadId) async {
+  Future<String?> get(String userId, String leadId) async => (await getWithTime(userId, leadId))?.$1;
+
+  /// The attempt id and when it was opened (the Call tap).
+  Future<(String, DateTime)?> getWithTime(String userId, String leadId) async {
     try {
       final v = (await SharedPreferences.getInstance()).getString(_k(userId, leadId));
       final parts = v?.split('|');
       if (parts == null || parts.length != 2) return null;
       final at = DateTime.fromMillisecondsSinceEpoch(int.tryParse(parts[1]) ?? 0);
-      return DateTime.now().difference(at) > maxAge ? null : parts[0];
+      return DateTime.now().difference(at) > maxAge ? null : (parts[0], at);
     } catch (_) {
       return null;
     }

@@ -7,6 +7,7 @@ import '../models/calendar.dart';
 import '../models/lead.dart';
 import '../models/settings.dart';
 import '../models/lead_filter.dart';
+import '../models/saved_call.dart';
 import '../models/work_queue.dart';
 import 'auth_repository.dart';
 import 'lead_metrics.dart';
@@ -35,16 +36,28 @@ class LeadRepository {
   /// taken after ours expired mid-call, cannot block saving a finished call.
   /// Also kept on the phone ([OpenAttemptStore]) so it survives a restart.
   final _openAttempts = <String, String>{};
+  final _openedAt = <String, DateTime>{};
 
   Future<String?> _opened(String leadId) async => _openAttempts[leadId] ?? await _attemptStore.get(_me.id, leadId);
 
+  Future<DateTime?> _openedTime(String leadId) async =>
+      _openedAt[leadId] ?? (await _attemptStore.getWithTime(_me.id, leadId))?.$2;
+
+  final _lastSaved = <String, SavedCall>{};
+
+  /// The call this person last saved on this lead in this session (for
+  /// attaching the phone's recording of it).
+  SavedCall? lastSavedCall(String leadId) => _lastSaved[leadId];
+
   Future<void> _remember(String leadId, String attemptId) async {
     _openAttempts[leadId] = attemptId;
+    _openedAt[leadId] = DateTime.now();
     await _attemptStore.put(_me.id, leadId, attemptId);
   }
 
   Future<void> _forget(String leadId) async {
     _openAttempts.remove(leadId);
+    _openedAt.remove(leadId);
     await _attemptStore.remove(_me.id, leadId);
   }
   String _iso(DateTime d) => d.toUtc().toIso8601String();
@@ -421,11 +434,23 @@ class LeadRepository {
             .select('id')))
         .isNotEmpty;
     final opened = await _opened(lead.id);
+    final openedAt = await _openedTime(lead.id);
+    String? savedId;
     // A retry after a lost answer: the attempt may already hold this result.
-    final saved = opened != null && (await submit(opened) || await _alreadySaved(opened, outcome, text));
-    if (!saved && !await submit(await _acquireLock(lead.id))) {
-      throw const AppException('The call could not be saved. Please try again.');
+    if (opened != null && (await submit(opened) || await _alreadySaved(opened, outcome, text))) savedId = opened;
+    if (savedId == null) {
+      final fresh = await _acquireLock(lead.id);
+      if (await submit(fresh)) savedId = fresh;
     }
+    if (savedId == null) throw const AppException('The call could not be saved. Please try again.');
+    _lastSaved[lead.id] = SavedCall(
+      attemptId: savedId,
+      leadId: lead.id,
+      phone: lead.phone ?? '',
+      outcome: outcome,
+      startedAt: savedId == opened ? (openedAt ?? now) : now,
+      savedAt: now,
+    );
     await _forget(lead.id);
     await _releaseOtherAttempts(lead.id);
 
