@@ -21,6 +21,8 @@ import '../settings/settings_page.dart';
 import '../work_queue/work_queue_page.dart';
 import '../workboard/workboard_page.dart';
 import '../../core/i18n/app_language.dart';
+import '../recordings/recordings_page.dart';
+import '../../repositories/recordings_repository.dart';
 
 enum TabKind { home, leads, today, notifications, more }
 
@@ -172,6 +174,17 @@ class _HomeShellState extends State<HomeShell> {
                     subtitle: const Text('Follow-ups by day, week or month'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(user: u))),
+                  ),
+                  const Divider(height: 1),
+                ],
+                if (u.canPlayRecordings) ...[
+                  ListTile(
+                    leading: const Icon(Icons.graphic_eq),
+                    title: const Text('Call recordings'),
+                    subtitle: const Text('Saved calls and their recordings'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => RecordingsPage(repo: context.read<RecordingsRepository>()))),
                   ),
                   const Divider(height: 1),
                 ],

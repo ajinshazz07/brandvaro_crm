@@ -19,6 +19,7 @@ import 'repositories/dashboard_repository.dart';
 import 'repositories/notification_repository.dart';
 import 'repositories/lead_repository.dart';
 import 'repositories/settings_repository.dart';
+import 'repositories/recordings_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +46,7 @@ Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) 
         RepositoryProvider(create: (_) => DashboardRepository()),
         RepositoryProvider(create: (_) => NotificationRepository()),
         RepositoryProvider(create: (_) => SettingsRepository(auth)),
+        RepositoryProvider(create: (_) => RecordingsRepository()),
         RepositoryProvider.value(value: theme),
       ],
       child: BlocProvider(

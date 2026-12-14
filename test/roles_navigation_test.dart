@@ -13,6 +13,7 @@ import 'package:auto_lead_pro/repositories/auth_repository.dart';
 import 'package:auto_lead_pro/repositories/dashboard_repository.dart';
 import 'package:auto_lead_pro/repositories/notification_repository.dart';
 import 'package:auto_lead_pro/repositories/lead_repository.dart';
+import 'package:auto_lead_pro/repositories/recordings_repository.dart';
 import 'package:auto_lead_pro/repositories/settings_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -121,6 +122,7 @@ void main() {
             RepositoryProvider(create: (_) => DashboardRepository()),
             RepositoryProvider(create: (_) => NotificationRepository()),
             RepositoryProvider(create: (_) => SettingsRepository(auth)),
+            RepositoryProvider(create: (_) => RecordingsRepository()),
             RepositoryProvider.value(value: ThemeController(ThemeMode.dark)),
           ],
           child: BlocProvider(
@@ -138,6 +140,9 @@ void main() {
           await t.pumpAndSettle();
           expect(find.byType(pages[tab.label]!), findsOneWidget, reason: tab.label);
           if (tab.label == 'Leads') expect(find.text('Add lead'), user.canAddLeads ? findsOneWidget : findsNothing);
+          if (tab.label == 'More') {
+            expect(find.text('Call recordings'), user.canPlayRecordings ? findsOneWidget : findsNothing, reason: 'recordings link');
+          }
         }
         expect(t.takeException(), isNull);
         // No lead or follow-up query left unlimited, except for the super admin.

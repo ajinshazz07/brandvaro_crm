@@ -18,7 +18,7 @@ class RecordingsRepository {
     try {
       return RecordingSummary.fromJson(data);
     } on FormatException {
-      throw const AppException("Couldn't load the totals. Tap Retry.");
+      throw const AppException('The answer had no totals.');
     }
   }
 
