@@ -50,6 +50,17 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...d].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * Checked before the body is read: a missing, malformed or too large
+ * content-length is refused, so a chunked body cannot get past the limit.
+ * (The app's multipart upload always declares its length.)
+ */
+export function checkContentLength(header: string | null): Refusal | null {
+  if (header === null || !/^\d+$/.test(header.trim())) return { ok: false, status: 411, reason: 'length_required' };
+  if (Number(header) > MAX_BYTES + 1024 * 1024) return { ok: false, status: 413, reason: 'too_large' };
+  return null;
+}
+
 export type Upload = {
   callAttemptId: string;
   kind: 'upload' | 'skip';

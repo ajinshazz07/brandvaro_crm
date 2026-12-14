@@ -30,6 +30,9 @@ abstract class AudioEngine {
 
   /// The recording played to the end.
   Stream<void> get ended;
+
+  /// Playback broke after loading (for example an expired link while seeking).
+  Stream<Object> get errors;
   Future<void> dispose();
 }
 
@@ -64,6 +67,9 @@ class JustAudioEngine implements AudioEngine {
   Stream<Duration> get positions => _player.positionStream;
   @override
   Stream<void> get ended => _player.processingStateStream.where((s) => s == ProcessingState.completed);
+  @override
+  Stream<Object> get errors => _player.playbackEventStream
+      .transform(StreamTransformer<PlaybackEvent, Object>.fromHandlers(handleData: (_, sink) {}, handleError: (e, st, sink) => sink.add(e)));
   @override
   Future<void> dispose() => _player.dispose();
 }
@@ -109,6 +115,9 @@ class RecordingPlayerController extends ChangeNotifier {
         position = p;
         _notify();
       }),
+      engine.errors.listen((_) {
+        if (!_busy && !_closed && phase != PlayerPhase.error) _fail(_couldNot);
+      }),
       engine.ended.listen((_) async {
         phase = PlayerPhase.paused;
         position = Duration.zero;
@@ -148,6 +157,27 @@ class RecordingPlayerController extends ChangeNotifier {
 
   Future<void> seek(Duration to) async {
     position = to;
+    final at = _linkAt;
+    if (at != null && now().difference(at) >= linkLife && !_busy && !_closed) {
+      // The old link would fail on the new byte range: renew it first.
+      final wasPlaying = phase == PlayerPhase.playing;
+      _busy = true;
+      try {
+        if (!await _openFreshLink()) return;
+        await engine.seek(to);
+        if (wasPlaying) {
+          await engine.play();
+          _set(PlayerPhase.playing);
+        } else {
+          _set(PlayerPhase.paused);
+        }
+      } catch (_) {
+        _fail(_couldNot);
+      } finally {
+        _busy = false;
+      }
+      return;
+    }
     await engine.seek(to);
     _notify();
   }

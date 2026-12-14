@@ -47,10 +47,11 @@ class PhoneAudio {
 /// The server's limit for one recording.
 const maxRecordingBytes = 50 * 1024 * 1024;
 
-/// Where to start looking: shortly before the Call tap, or 15 minutes before
-/// saving when the call was logged without a tap.
+/// Where to start looking: the Call tap (10 s for clock slack), or 15 minutes
+/// before saving when the call was logged without a tap. A file finished
+/// before the tap belongs to an earlier call.
 DateTime searchFrom(SavedCall c) =>
-    c.startedAt == c.savedAt ? c.savedAt.subtract(const Duration(minutes: 15)) : c.startedAt.subtract(const Duration(minutes: 2));
+    c.startedAt == c.savedAt ? c.savedAt.subtract(const Duration(minutes: 15)) : c.startedAt.subtract(const Duration(seconds: 10));
 
 DateTime searchTo(SavedCall c) => c.savedAt.add(const Duration(minutes: 10));
 
@@ -70,6 +71,7 @@ List<PhoneAudio> rankCandidates(List<PhoneAudio> all, SavedCall call) {
   list.sort((a, b) {
     final byName = (named(b) ? 1 : 0) - (named(a) ? 1 : 0);
     if (byName != 0) return byName;
+    // With a tap, every file is after it: the earliest is this call.
     return (a.addedMs - start).abs().compareTo((b.addedMs - start).abs());
   });
   return list;

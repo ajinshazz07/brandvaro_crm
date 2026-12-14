@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ANSWERED_EXCLUDED, MAX_BYTES, WINDOW_MS, checkAttempt, ingestForm, mapIngestStatus, parseUpload, sha256Hex, sniffAudio,
+  ANSWERED_EXCLUDED, MAX_BYTES, WINDOW_MS, checkAttempt, checkContentLength, ingestForm, mapIngestStatus, parseUpload, sha256Hex, sniffAudio,
 } from './logic.ts';
 
 const bytes = (...parts: (string | number[])[]) =>
@@ -118,4 +118,13 @@ test('parseUpload: a skip needs no file', async () => {
   f.set('kind', 'skip');
   const r = await parseUpload(f);
   assert.equal(r.ok, true);
+});
+
+test('checkContentLength: the body size must be declared and within the limit before reading', () => {
+  assert.deepEqual(checkContentLength(null), { ok: false, status: 411, reason: 'length_required' });
+  assert.deepEqual(checkContentLength('abc'), { ok: false, status: 411, reason: 'length_required' });
+  assert.deepEqual(checkContentLength('-5'), { ok: false, status: 411, reason: 'length_required' });
+  assert.deepEqual(checkContentLength(String(MAX_BYTES + 2 * 1024 * 1024)), { ok: false, status: 413, reason: 'too_large' });
+  assert.equal(checkContentLength('2048'), null);
+  assert.equal(checkContentLength(String(MAX_BYTES + 1024)), null, 'form overhead allowed');
 });

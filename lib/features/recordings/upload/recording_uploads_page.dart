@@ -12,6 +12,15 @@ PhoneUploads? _uploads(BuildContext context) {
   }
 }
 
+/// How many of this person's recordings have not reached the server yet.
+Future<int> waitingUploads(BuildContext context) async {
+  try {
+    return (await _uploads(context)?.queue.pending())?.length ?? 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
 /// More tab row: "Recording uploads (n)" while any are waiting or failed.
 class RecordingUploadsTile extends StatefulWidget {
   const RecordingUploadsTile({super.key});

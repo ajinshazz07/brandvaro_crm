@@ -27,6 +27,9 @@ class Engine implements AudioEngine {
   Completer<void>? hang;
   final _ended = StreamController<void>.broadcast();
   final _position = StreamController<Duration>.broadcast();
+  final errors_ = StreamController<Object>.broadcast();
+  @override
+  Stream<Object> get errors => errors_.stream;
 
   @override
   Future<Duration?> load(Uri url) async {
@@ -96,6 +99,41 @@ void main() {
     expect(engine.seeks.last, const Duration(seconds: 30));
     expect(c.phase, PlayerPhase.playing);
     expect(c.error, isNull);
+  });
+
+  test('moving the slider after the link expired renews it, seeks there and keeps playing', () async {
+    final c = make();
+    await c.play();
+    clock = clock.add(const Duration(seconds: 291));
+    await c.seek(const Duration(seconds: 50));
+    expect(repo.asks, 2);
+    expect(engine.loaded, hasLength(2));
+    expect(engine.seeks.last, const Duration(seconds: 50));
+    expect(c.phase, PlayerPhase.playing);
+    expect(engine.plays, 2);
+  });
+
+  test('moving the slider while paused, after expiry, renews and stays paused', () async {
+    final c = make();
+    await c.play();
+    await c.pause();
+    clock = clock.add(const Duration(seconds: 291));
+    await c.seek(const Duration(seconds: 20));
+    expect(repo.asks, 2);
+    expect(engine.seeks.last, const Duration(seconds: 20));
+    expect(c.phase, PlayerPhase.paused);
+  });
+
+  test('an error while playing is shown, and Play then fetches a fresh link', () async {
+    final c = make();
+    await c.play();
+    engine.errors_.add(Exception('403 from storage'));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.phase, PlayerPhase.error);
+    expect(c.error, isNotNull);
+    await c.play();
+    expect(repo.asks, 2);
+    expect(c.phase, PlayerPhase.playing);
   });
 
   test('a load error retries once with a fresh link before showing an error', () async {

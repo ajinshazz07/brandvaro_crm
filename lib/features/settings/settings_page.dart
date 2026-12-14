@@ -1,3 +1,4 @@
+import '../recordings/upload/recording_uploads_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -118,11 +119,17 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   }
 
   Future<void> _signOut() async {
+    final waiting = await waitingUploads(context);
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Sign out?'),
-        content: const Text('You will need your email and password to sign in again on this phone.'),
+        content: Text([
+          'You will need your email and password to sign in again on this phone.',
+          if (waiting == 1) "1 call recording hasn't uploaded yet. Signing out deletes it.",
+          if (waiting > 1) "$waiting call recordings haven't uploaded yet. Signing out deletes them.",
+        ].join('\n\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out')),

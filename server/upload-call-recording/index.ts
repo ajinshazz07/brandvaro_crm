@@ -5,7 +5,7 @@
 // server's forwarder does. The phone never sees that secret and never writes
 // storage or tables. Logs carry no tokens, links, names or file contents.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { checkAttempt, ingestForm, mapIngestStatus, MAX_BYTES, parseUpload } from './logic.ts';
+import { checkAttempt, checkContentLength, ingestForm, mapIngestStatus, parseUpload } from './logic.ts';
 
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -22,8 +22,9 @@ Deno.serve(async (req) => {
 
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   if (!token) return json(401, { error: 'sign_in' });
-  // Refuse oversized bodies before reading them (form overhead allowed).
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_BYTES + 1024 * 1024) return json(413, { error: 'too_large' });
+  // Refuse undeclared or oversized bodies before reading them (form overhead allowed).
+  const length = checkContentLength(req.headers.get('content-length'));
+  if (length) return json(length.status, { error: length.reason });
 
   // A client acting AS the caller: row level security decides what they can read.
   const db = createClient(url, anon, {

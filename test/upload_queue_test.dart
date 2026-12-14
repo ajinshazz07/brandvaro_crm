@@ -105,6 +105,16 @@ void main() {
     });
   }
 
+  test('409 on a retry (the first send worked but its answer was lost): done, not an error', () async {
+    up.answers.addAll([0, 409]);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
+    clock = clock.add(const Duration(minutes: 3));
+    await q.process();
+    expect(q.states.value['att1']!.phase, UploadPhase.done);
+    expect(await q.failed(), isEmpty);
+  });
+
   test('waits are capped at 30 minutes', () => expect(retryWait(10), const Duration(minutes: 30)));
 
   test('401: waits for sign-in without counting a try', () async {

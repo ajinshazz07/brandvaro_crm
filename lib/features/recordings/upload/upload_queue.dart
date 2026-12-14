@@ -260,6 +260,9 @@ class RecordingUploadQueue {
     switch (status) {
       case 200 || 201:
         await _finish(job);
+      case 409 when job.attempts > 0:
+        // An earlier send most likely worked and only its answer was lost.
+        await _finish(job);
       case 409:
         await _finish(job, failedWith: 'This call already has a recording, or this file is attached to another call.');
       case 401:

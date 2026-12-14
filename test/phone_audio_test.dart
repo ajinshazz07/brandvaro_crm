@@ -46,12 +46,24 @@ void main() {
       expect(rankCandidates([audio('Call_previous.m4a', after: const Duration(minutes: -10))], call), isEmpty);
     });
 
+    test("back-to-back calls: the previous call's recording, finished just before the tap, is not offered", () {
+      final previous = audio('Call_20261215_095900.m4a', after: const Duration(seconds: -60));
+      final current = audio('Call_20261215_100500.m4a', after: const Duration(minutes: 5));
+      expect(rankCandidates([previous, current], call), [current]);
+    });
+
+    test('with a Call tap, the earliest file after the tap comes first', () {
+      final first = audio('Call_1.m4a', after: const Duration(minutes: 5));
+      final later = audio('Call_2.m4a', after: const Duration(minutes: 9));
+      expect(rankCandidates([later, first], call), [first, later]);
+    });
+
     test('a call logged without a Call tap looks back 15 minutes before saving', () {
       final logged = SavedCall(attemptId: 'a', leadId: 'L', phone: '', outcome: 'Connected', startedAt: tap, savedAt: tap);
       final before = audio('Call_x.m4a', after: const Duration(minutes: -12));
       expect(rankCandidates([before], logged), [before]);
       expect(searchFrom(logged), tap.subtract(const Duration(minutes: 15)));
-      expect(searchFrom(call), tap.subtract(const Duration(minutes: 2)));
+      expect(searchFrom(call), tap.subtract(const Duration(seconds: 10)));
     });
 
     test('call-recorder folders of common phones are recognised', () {
@@ -88,7 +100,7 @@ void main() {
       final found = await f.near(call);
       expect(calls.single.method, 'find');
       expect(calls.single.arguments, {
-        'fromMs': tap.subtract(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        'fromMs': tap.subtract(const Duration(seconds: 10)).millisecondsSinceEpoch,
         'toMs': call.savedAt.add(const Duration(minutes: 10)).millisecondsSinceEpoch,
       });
       expect(found.single.name, 'Call_+919876543210.m4a');

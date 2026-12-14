@@ -452,7 +452,13 @@ class LeadRepository {
       savedAt: now,
     );
     await _forget(lead.id);
-    await _releaseOtherAttempts(lead.id);
+    // The call is saved: a failed release must not fail the save (a retry would
+    // count the call twice). Leftover locks expire on their own in 90 s.
+    try {
+      await _releaseOtherAttempts(lead.id);
+    } on AppException {
+      // ignore
+    }
 
     // Steps 2-4 can fail half way: the caller can finish them with [finishCall].
     final save = CallSave(

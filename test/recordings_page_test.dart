@@ -72,6 +72,8 @@ class QuietEngine implements AudioEngine {
   @override
   Stream<void> get ended => const Stream.empty();
   @override
+  Stream<Object> get errors => const Stream.empty();
+  @override
   Future<void> dispose() async => disposed = true;
 }
 

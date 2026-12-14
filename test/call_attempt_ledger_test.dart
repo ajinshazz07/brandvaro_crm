@@ -44,6 +44,9 @@ var loseNextSaveAnswer = false;
 late List<Map<String, dynamic>> leadWideUpdates;
 var leadStatus = 'New';
 
+/// The next lead-wide lock release fails on the network.
+var failNextRelease = false;
+
 http.Response json(Object? body, http.Request r, [int status = 200]) =>
     http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'}, request: r);
 
@@ -68,6 +71,10 @@ http.Response handle(http.Request r) {
     if (m != 'PATCH') return json([], r);
     final body = jsonDecode(r.body) as Map<String, dynamic>;
     if (byId == null) {
+      if (failNextRelease) {
+        failNextRelease = false;
+        return json({'message': 'upstream timeout'}, r, 504);
+      }
       leadWideUpdates.add(body);
       return json([], r);
     }
@@ -141,6 +148,7 @@ void main() {
     attempts = {};
     lockCalls = 0;
     leadWideUpdates = [];
+    failNextRelease = false;
     loseNextSaveAnswer = false;
     leadStatus = 'New';
   });
@@ -181,6 +189,17 @@ void main() {
 
     expect(lockCalls, 2);
     expect(savedCount, 2);
+  });
+
+  test('a failed lock release after the save does not fail the save (no second counted call)', () async {
+    final repo = LeadRepository(FakeAuth());
+    await repo.startCall('L');
+    failNextRelease = true;
+
+    await repo.logCall(lead: sampleLead(), outcome: 'Not Answered', remarks: 'rang, no answer');
+
+    expect(savedCount, 1);
+    expect(lockCalls, 1, reason: 'no retry, so no second attempt');
   });
 
   test('saving does not stamp the other open attempts on the lead as saved calls', () async {

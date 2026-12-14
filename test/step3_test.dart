@@ -4,6 +4,9 @@ import 'package:auto_lead_pro/core/api.dart';
 import 'package:auto_lead_pro/core/theme/app_theme.dart';
 import 'package:auto_lead_pro/core/theme/theme_controller.dart';
 import 'package:auto_lead_pro/features/settings/availability_cubit.dart';
+import 'package:auto_lead_pro/features/recordings/upload/attach_recording_sheet.dart';
+import 'package:auto_lead_pro/features/recordings/upload/phone_audio.dart';
+import 'package:auto_lead_pro/features/recordings/upload/upload_queue.dart';
 import 'package:auto_lead_pro/features/settings/settings_page.dart';
 import 'package:auto_lead_pro/models/app_user.dart';
 import 'package:auto_lead_pro/models/settings.dart';
@@ -295,4 +298,41 @@ void main() {
     await t.pumpAndSettle();
     expect(out, 1);
   });
+
+  testWidgets('sign out warns when call recordings have not uploaded yet', (t) async {
+    t.view.physicalSize = const Size(412, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final queue = RecordingUploadQueue(_Offline(), userId: () => 'u', token: () => 't', autoTimer: false);
+    await t.runAsync(() async {
+      await queue.addSkip('att1');
+      await queue.idle;
+    });
+    final r = FakeSettings();
+    await t.pumpWidget(MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<SettingsRepository>.value(value: r),
+        RepositoryProvider.value(
+            value: PhoneUploads(queue: queue, finder: RecordingFinder(permission: () async => true), available: () async => true)),
+      ],
+      child: BlocProvider(
+        create: (_) => AvailabilityCubit(r)..load(),
+        child: MaterialApp(home: SettingsPage(user: user(AppRole.owner), theme: ThemeController(ThemeMode.system), onSignOut: () {})),
+      ),
+    ));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Sign out'), 300);
+    await t.runAsync(() async {
+      await t.tap(find.text('Sign out'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await t.pumpAndSettle();
+    expect(find.textContaining("1 call recording hasn't uploaded yet. Signing out deletes it."), findsOneWidget);
+  });
+}
+
+class _Offline implements RecordingUploader {
+  @override
+  Future<int> send(UploadJob job, String accessToken) async => 0;
 }
