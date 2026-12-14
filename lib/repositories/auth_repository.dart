@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/api.dart';
 import 'open_attempt_store.dart';
+import '../features/recordings/upload/upload_queue.dart';
 import '../core/config/supabase_config.dart';
 import '../core/storage/scope_store.dart';
 import '../models/app_user.dart';
@@ -73,6 +74,7 @@ class AuthRepository {
     _me = null;
     _scope = (null, null);
     await const OpenAttemptStore().clearAll();
+    await RecordingUploadQueue.clearStored();
     try {
       // This device only: the same person may be working in the web app.
       await db.auth.signOut(scope: SignOutScope.local);

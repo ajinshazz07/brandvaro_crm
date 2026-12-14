@@ -1,0 +1,345 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/api.dart';
+import 'phone_audio.dart' show maxRecordingBytes;
+
+/// One recording (or a "skip") waiting to reach the server, kept on the phone
+/// so it survives an app restart or a lost network.
+class UploadJob {
+  final String userId, attemptId, kind; // kind: upload | skip
+  final String? path, sha256;
+  final int? sizeBytes, durationSeconds;
+  final DateTime createdAt, nextAt;
+  final int attempts;
+  final String? lastError;
+
+  /// A finished failure kept only so the person can see it (no file, never sent again).
+  final bool failed;
+
+  const UploadJob({
+    required this.userId,
+    required this.attemptId,
+    required this.kind,
+    this.path,
+    this.sha256,
+    this.sizeBytes,
+    this.durationSeconds,
+    required this.createdAt,
+    this.attempts = 0,
+    required this.nextAt,
+    this.lastError,
+    this.failed = false,
+  });
+
+  UploadJob copy({int? attempts, DateTime? nextAt, String? lastError, bool? failed, bool dropFile = false}) => UploadJob(
+        userId: userId,
+        attemptId: attemptId,
+        kind: kind,
+        path: dropFile ? null : path,
+        sha256: sha256,
+        sizeBytes: sizeBytes,
+        durationSeconds: durationSeconds,
+        createdAt: createdAt,
+        attempts: attempts ?? this.attempts,
+        nextAt: nextAt ?? this.nextAt,
+        lastError: lastError ?? this.lastError,
+        failed: failed ?? this.failed,
+      );
+
+  Map<String, Object?> toJson() => {
+        'userId': userId,
+        'attemptId': attemptId,
+        'kind': kind,
+        'path': path,
+        'sha256': sha256,
+        'sizeBytes': sizeBytes,
+        'durationSeconds': durationSeconds,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+        'attempts': attempts,
+        'nextAt': nextAt.millisecondsSinceEpoch,
+        'lastError': lastError,
+        'failed': failed,
+      };
+
+  factory UploadJob.fromJson(Map<String, dynamic> j) => UploadJob(
+        userId: j['userId'] as String,
+        attemptId: j['attemptId'] as String,
+        kind: j['kind'] as String,
+        path: j['path'] as String?,
+        sha256: j['sha256'] as String?,
+        sizeBytes: j['sizeBytes'] as int?,
+        durationSeconds: j['durationSeconds'] as int?,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(j['createdAt'] as int),
+        attempts: j['attempts'] as int? ?? 0,
+        nextAt: DateTime.fromMillisecondsSinceEpoch(j['nextAt'] as int),
+        lastError: j['lastError'] as String?,
+        failed: j['failed'] as bool? ?? false,
+      );
+}
+
+enum UploadPhase { queued, uploading, done, failed }
+
+class UploadState {
+  final UploadPhase phase;
+  final String? message;
+  const UploadState(this.phase, [this.message]);
+}
+
+/// Sends one job to the server; returns the HTTP status, or 0 for no network.
+abstract class RecordingUploader {
+  Future<int> send(UploadJob job, String accessToken);
+}
+
+/// POST multipart to the upload-call-recording function (see server/upload-call-recording).
+class HttpRecordingUploader implements RecordingUploader {
+  final String baseUrl, apiKey;
+  final http.Client _client;
+  HttpRecordingUploader({required this.baseUrl, required this.apiKey, http.Client? client}) : _client = client ?? http.Client();
+
+  @override
+  Future<int> send(UploadJob job, String accessToken) async {
+    try {
+      final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/functions/v1/upload-call-recording'))
+        ..headers.addAll({'Authorization': 'Bearer $accessToken', 'apikey': apiKey})
+        ..fields['call_attempt_id'] = job.attemptId
+        ..fields['kind'] = job.kind;
+      if (job.kind == 'upload') {
+        req.fields['sha256'] = job.sha256 ?? '';
+        if (job.durationSeconds != null) req.fields['duration_seconds'] = '${job.durationSeconds}';
+        req.files.add(await http.MultipartFile.fromPath('file', job.path!));
+      }
+      final res = await _client.send(req).timeout(const Duration(minutes: 3));
+      await res.stream.drain<void>();
+      return res.statusCode;
+    } catch (_) {
+      return 0;
+    }
+  }
+}
+
+/// Wait before the next try: 2, 4, 8 … minutes, at most 30.
+Duration retryWait(int attempts) => Duration(minutes: min(30, pow(2, attempts).toInt()));
+
+/// Same window as the server's 48 hours.
+const uploadWindow = Duration(hours: 48);
+
+/// Uploads recordings in the background while the app is open, with retries.
+/// Only the signed-in person's jobs are sent; sign-out deletes everything.
+class RecordingUploadQueue {
+  static const _key = 'recording_uploads';
+  static RecordingUploadQueue? active;
+
+  final RecordingUploader _uploader;
+  final DateTime Function() _now;
+  final String? Function() _userId, _token;
+  final bool _autoTimer;
+
+  /// Per call attempt: what the screen shows.
+  final states = ValueNotifier<Map<String, UploadState>>({});
+
+  Future<void>? _running;
+  Timer? _timer;
+
+  RecordingUploadQueue(this._uploader,
+      {DateTime Function()? now, required String? Function() userId, required String? Function() token, bool autoTimer = true})
+      : _now = now ?? DateTime.now,
+        _userId = userId,
+        _token = token,
+        _autoTimer = autoTimer {
+    active = this;
+  }
+
+  static Future<List<UploadJob>> _load() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_key);
+    if (raw == null) return [];
+    try {
+      return [for (final j in jsonDecode(raw) as List) UploadJob.fromJson(Map<String, dynamic>.from(j as Map))];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> _save(List<UploadJob> jobs) async =>
+      (await SharedPreferences.getInstance()).setString(_key, jsonEncode([for (final j in jobs) j.toJson()]));
+
+  static Future<void> _deleteFile(String? path) async {
+    if (path == null) return;
+    try {
+      await File(path).delete();
+    } catch (_) {}
+  }
+
+  /// Waiting jobs of the signed-in person.
+  Future<List<UploadJob>> pending() async => [for (final j in await _load()) if (!j.failed && j.userId == _userId()) j];
+
+  /// Failed jobs of the signed-in person, for the More tab.
+  Future<List<UploadJob>> failed() async => [for (final j in await _load()) if (j.failed && j.userId == _userId()) j];
+
+  void _state(String attemptId, UploadState s) => states.value = {...states.value, attemptId: s};
+
+  /// Queues the phone's recording at [path] (a cached copy, deleted when done).
+  Future<void> addUpload(String attemptId, String path, {int? durationSeconds}) async {
+    final user = _userId();
+    if (user == null) throw const AppException('Please sign in again.');
+    final file = File(path);
+    final size = await file.length();
+    if (size > maxRecordingBytes) {
+      await _deleteFile(path);
+      throw const AppException('This recording is larger than 50 MB.');
+    }
+    final hash = (await sha256.bind(file.openRead()).first).toString();
+    await _add(UploadJob(
+      userId: user,
+      attemptId: attemptId,
+      kind: 'upload',
+      path: path,
+      sha256: hash,
+      sizeBytes: size,
+      durationSeconds: durationSeconds,
+      createdAt: _now(),
+      nextAt: _now(),
+    ));
+  }
+
+  /// Tells the server no recording will come for this call (it shows "Missing").
+  Future<void> addSkip(String attemptId) async {
+    final user = _userId();
+    if (user == null) throw const AppException('Please sign in again.');
+    await _add(UploadJob(userId: user, attemptId: attemptId, kind: 'skip', createdAt: _now(), nextAt: _now()));
+  }
+
+  Future<void> _add(UploadJob job) async {
+    final jobs = [for (final j in await _load()) if (j.attemptId != job.attemptId) j, job];
+    await _save(jobs);
+    _state(job.attemptId, const UploadState(UploadPhase.queued));
+    await process();
+  }
+
+  /// Sends every due job once. Calls while a run is going join that run.
+  Future<void> process({bool force = false}) => _running ??= _run(force).whenComplete(() => _running = null);
+
+  /// Removes a failed job from the list.
+  Future<void> dismiss(String attemptId) async {
+    await _save([for (final j in await _load()) if (!(j.failed && j.attemptId == attemptId)) j]);
+    states.value = {...states.value}..remove(attemptId);
+  }
+
+  Future<void> _run(bool force) async {
+    final user = _userId(), token = _token();
+    for (final job in await _load()) {
+      if (job.failed || job.userId != user) continue;
+      final now = _now();
+      if (now.difference(job.createdAt) > uploadWindow) {
+        await _finish(job, failedWith: 'Upload gave up after 48 hours.');
+        continue;
+      }
+      if (token == null || (!force && job.nextAt.isAfter(now))) continue;
+      _state(job.attemptId, const UploadState(UploadPhase.uploading));
+      final status = await _uploader.send(job, token);
+      await _answer(job, status);
+    }
+    _schedule();
+  }
+
+  Future<void> _answer(UploadJob job, int status) async {
+    switch (status) {
+      case 200 || 201:
+        await _finish(job);
+      case 409:
+        await _finish(job, failedWith: 'This call already has a recording, or this file is attached to another call.');
+      case 401:
+        await _replace(job, job.copy(nextAt: _now().add(const Duration(minutes: 1))));
+        _state(job.attemptId, const UploadState(UploadPhase.queued));
+      case 400:
+        await _finish(job, failedWith: 'The server refused this file: it is not a call recording.');
+      case 403:
+        await _finish(job, failedWith: 'This call belongs to someone else.');
+      case 410:
+        await _finish(job, failedWith: 'This call is too old or was not answered, so no recording can be added.');
+      case 413:
+        await _finish(job, failedWith: 'This recording is larger than 50 MB.');
+      default: // 0, 404 (call not saved yet), 429, 5xx
+        final tries = job.attempts + 1;
+        await _replace(job, job.copy(attempts: tries, nextAt: _now().add(retryWait(tries))));
+        _state(job.attemptId, const UploadState(UploadPhase.queued, 'Will try again shortly.'));
+    }
+  }
+
+  Future<void> _replace(UploadJob old, UploadJob next) async =>
+      _save([for (final j in await _load()) j.attemptId == old.attemptId && j.userId == old.userId ? next : j]);
+
+  Future<void> _finish(UploadJob job, {String? failedWith}) async {
+    await _deleteFile(job.path);
+    if (failedWith == null) {
+      await _save([for (final j in await _load()) if (!(j.attemptId == job.attemptId && j.userId == job.userId)) j]);
+      _state(job.attemptId, const UploadState(UploadPhase.done));
+    } else {
+      await _replace(job, job.copy(failed: true, lastError: failedWith, dropFile: true));
+      _state(job.attemptId, UploadState(UploadPhase.failed, failedWith));
+    }
+  }
+
+  /// While the app is open, wake up for the next due retry.
+  void _schedule() {
+    if (!_autoTimer) return;
+    _timer?.cancel();
+    unawaited(pending().then((jobs) {
+      if (jobs.isEmpty) return;
+      final next = jobs.map((j) => j.nextAt).reduce((a, b) => a.isBefore(b) ? a : b);
+      final wait = next.difference(_now());
+      _timer = Timer(wait.isNegative ? const Duration(seconds: 5) : wait + const Duration(seconds: 1), process);
+    }));
+  }
+
+  /// Sign-out: a shared phone must not send one person's recordings later.
+  static Future<void> clearStored() async {
+    try {
+      for (final j in await _load()) {
+        await _deleteFile(j.path);
+      }
+      await (await SharedPreferences.getInstance()).remove(_key);
+      active?.states.value = {};
+      active?._timer?.cancel();
+    } catch (_) {}
+  }
+}
+
+/// Sends waiting uploads when the signed-in app opens and each time it comes back.
+class UploadPump extends StatefulWidget {
+  final RecordingUploadQueue queue;
+  final Widget child;
+  const UploadPump({super.key, required this.queue, required this.child});
+  @override
+  State<UploadPump> createState() => _UploadPumpState();
+}
+
+class _UploadPumpState extends State<UploadPump> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(widget.queue.process());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(widget.queue.process());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

@@ -210,9 +210,13 @@ void main() {
     await LeadRepository(FakeAuth()).startCall('L');
     expect(await const OpenAttemptStore().get('me', 'L'), isNotNull);
 
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('recording_uploads', '[]');
+
     await AuthRepository().signOut();
 
     expect(await const OpenAttemptStore().get('me', 'L'), isNull);
+    expect(prefs.getString('recording_uploads'), isNull, reason: 'waiting uploads are not sent for the next person');
   });
 
   test('closing a sale saves the attempt the Call button opened as Sale Closed, and only releases the others', () async {
