@@ -1,6 +1,9 @@
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/api.dart';
+import 'open_attempt_store.dart';
+import '../features/recordings/upload/upload_queue.dart';
 import '../core/config/supabase_config.dart';
 import '../core/storage/scope_store.dart';
 import '../models/app_user.dart';
@@ -10,7 +13,23 @@ import '../models/app_user.dart';
 /// are created by an administrator in the web app.
 class AuthRepository {
   final ScopeStore _store;
-  AuthRepository({ScopeStore store = const ScopeStore()}) : _store = store;
+  final GoTrueClient Function() _resetClient;
+  AuthRepository({ScopeStore store = const ScopeStore(), GoTrueClient Function()? resetClient})
+      : _store = store,
+        _resetClient = resetClient ?? (() => resetEmailClient(url: SupabaseConfig.url, key: SupabaseConfig.publishableKey));
+
+  /// A one-off Auth client for asking for a password reset email in the same
+  /// (implicit) style as the web app. The app's own client uses PKCE, and a
+  /// PKCE reset link only works on the device that asked for it: opened on the
+  /// web reset page it fails. This client holds no session and changes nothing
+  /// on this phone; it only makes the request.
+  static GoTrueClient resetEmailClient({required String url, required String key, http.Client? httpClient}) => GoTrueClient(
+        url: '$url/auth/v1',
+        headers: {'apikey': key, 'Authorization': 'Bearer $key'},
+        autoRefreshToken: false,
+        flowType: AuthFlowType.implicit,
+        httpClient: httpClient,
+      );
 
   AppUser? _me;
   (String?, String?) _scope = (null, null);
@@ -40,13 +59,22 @@ class AuthRepository {
     await api(() => db.auth.signInWithPassword(email: email.trim(), password: password));
   }
 
+  /// Emails a link to the web page that sets a new password. Supabase answers
+  /// the same way whether or not the email has an account.
   Future<void> sendPasswordReset(String email) async {
-    await api(() => db.auth.resetPasswordForEmail(email.trim(), redirectTo: SupabaseConfig.passwordResetUrl));
+    final client = _resetClient();
+    try {
+      await api(() => client.resetPasswordForEmail(email.trim(), redirectTo: SupabaseConfig.passwordResetUrl));
+    } finally {
+      client.dispose();
+    }
   }
 
   Future<void> signOut() async {
     _me = null;
     _scope = (null, null);
+    await const OpenAttemptStore().clearAll();
+    await RecordingUploadQueue.clearStored();
     try {
       // This device only: the same person may be working in the web app.
       await db.auth.signOut(scope: SignOutScope.local);

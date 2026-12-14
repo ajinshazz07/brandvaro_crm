@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class FakeAuth extends AuthRepository {
@@ -120,6 +121,8 @@ void main() {
   });
 
   setUp(() {
+    // The repository keeps the open call attempt on the phone.
+    SharedPreferences.setMockInitialValues({});
     lead = {
       'id': 'L',
       'client_id': 'c',

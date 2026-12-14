@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <!-- Shared run setting: the app reads the Supabase address and key from
+       env/supabase.json (gitignored; copy env/supabase.example.json and fill it in).
+       Without this flag the app starts with "Supabase settings are missing". -->
+  <configuration default="false" name="Brandvaro" type="FlutterRunConfigurationType" factoryName="Flutter">
+    <option name="additionalArgs" value="--dart-define-from-file=env/supabase.json" />
+    <option name="filePath" value="$PROJECT_DIR$/lib/main.dart" />
+    <method v="2" />
+  </configuration>
+</component>

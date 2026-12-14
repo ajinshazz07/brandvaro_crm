@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,6 +13,7 @@ import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
 import 'call_flow.dart';
+import 'lead_share.dart';
 import 'sheets.dart';
 
 class LeadDetailCubit extends Cubit<LoadState<LeadDetail>> {
@@ -22,6 +25,8 @@ class LeadDetailCubit extends Cubit<LoadState<LeadDetail>> {
     if (!silent) emit(const Loading());
     try {
       emit(Loaded(await _repo.detail(leadId)));
+    } on NotAvailableException catch (e) {
+      emit(Failed(e.message, canRetry: false));
     } on AppException catch (e) {
       emit(Failed(e.message));
     }
@@ -100,7 +105,24 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
       if (mounted) showSnack(context, e.message);
       return;
     }
-    await launchUrl(Uri.parse('https://wa.me/${whatsAppNumber(lead.phone)}'), mode: LaunchMode.externalApplication);
+    // Show the new "WhatsApp button tapped" entry without reopening the lead.
+    unawaited(_cubit.load(silent: true));
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse('https://wa.me/${whatsAppNumber(lead.phone)}'),
+          mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // No app on this phone can open the link.
+    }
+    if (!opened && mounted) showSnack(context, 'Could not open WhatsApp on this phone.');
+  }
+
+  Future<void> _share(Lead lead) async {
+    try {
+      await shareLeadText(leadShareText(lead), 'Lead: ${lead.name}');
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not open sharing on this phone.');
+    }
   }
 
   Future<void> _openUpdate(Lead lead, {bool reopen = false}) async {
@@ -135,7 +157,17 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
   Widget build(BuildContext context) {
     return BlocBuilder<LeadDetailCubit, LoadState<LeadDetail>>(
       builder: (context, state) => Scaffold(
-        appBar: AppBar(title: Text(state is Loaded<LeadDetail> ? state.data.lead.name : 'Lead')),
+        appBar: AppBar(
+          title: Text(state is Loaded<LeadDetail> ? state.data.lead.name : 'Lead'),
+          actions: [
+            if (state is Loaded<LeadDetail>)
+              IconButton(
+                tooltip: 'Share lead',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => _share(state.data.lead),
+              ),
+          ],
+        ),
         body: AsyncBody(
           state: state,
           onRetry: _cubit.load,

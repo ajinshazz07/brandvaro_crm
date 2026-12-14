@@ -7,16 +7,19 @@ import '../models/calendar.dart';
 import '../models/lead.dart';
 import '../models/settings.dart';
 import '../models/lead_filter.dart';
+import '../models/saved_call.dart';
 import '../models/work_queue.dart';
 import 'auth_repository.dart';
 import 'lead_metrics.dart';
+import 'open_attempt_store.dart';
 
 /// Every lead read and write, on the SAME tables and functions as the web app.
 /// Row level security filters reads; database triggers finish the writes
 /// (ownership, close stamps, follow-up cancelling). Write order matters here.
 class LeadRepository {
   final AuthRepository _auth;
-  LeadRepository(this._auth);
+  final OpenAttemptStore _attemptStore;
+  LeadRepository(this._auth, {OpenAttemptStore attemptStore = const OpenAttemptStore()}) : _attemptStore = attemptStore;
 
   static const _columns = 'id, client_id, branch_id, name, phone, email, model, model_name, payment_type, source, '
       'campaign, status, temperature, assigned_to, picked_by, head_telecaller_id, head_tc_assigned_at, '
@@ -31,7 +34,32 @@ class LeadRepository {
   /// The call attempt opened by the Call button, per lead. The outcome is
   /// saved to this same attempt (as on the web), so another person's lock,
   /// taken after ours expired mid-call, cannot block saving a finished call.
+  /// Also kept on the phone ([OpenAttemptStore]) so it survives a restart.
   final _openAttempts = <String, String>{};
+  final _openedAt = <String, DateTime>{};
+
+  Future<String?> _opened(String leadId) async => _openAttempts[leadId] ?? await _attemptStore.get(_me.id, leadId);
+
+  Future<DateTime?> _openedTime(String leadId) async =>
+      _openedAt[leadId] ?? (await _attemptStore.getWithTime(_me.id, leadId))?.$2;
+
+  final _lastSaved = <String, SavedCall>{};
+
+  /// The call this person last saved on this lead in this session (for
+  /// attaching the phone's recording of it).
+  SavedCall? lastSavedCall(String leadId) => _lastSaved[leadId];
+
+  Future<void> _remember(String leadId, String attemptId) async {
+    _openAttempts[leadId] = attemptId;
+    _openedAt[leadId] = DateTime.now();
+    await _attemptStore.put(_me.id, leadId, attemptId);
+  }
+
+  Future<void> _forget(String leadId) async {
+    _openAttempts.remove(leadId);
+    _openedAt.remove(leadId);
+    await _attemptStore.remove(_me.id, leadId);
+  }
   String _iso(DateTime d) => d.toUtc().toIso8601String();
 
   // ---------------- Reads ----------------
@@ -299,12 +327,22 @@ class LeadRepository {
 
   // ---------------- Calls ----------------
 
+  /// The attempt the Call button opened for this lead (taking the call lock
+  /// if none is open): the id app-to-app calling and recordings attach to.
+  Future<String> openAttemptId(String leadId) async {
+    final opened = await _opened(leadId);
+    if (opened != null) return opened;
+    final id = await _acquireLock(leadId);
+    await _remember(leadId, id);
+    return id;
+  }
+
   /// Takes the 90-second call lock and returns the number to dial.
   Future<String> startCall(String leadId) async {
     final row = await _row(leadId);
     final phone = row['phone'] as String? ?? '';
     if (phone.isEmpty) throw const AppException('This lead has no phone number.');
-    _openAttempts[leadId] = await _acquireLock(leadId);
+    await _remember(leadId, await _acquireLock(leadId));
     await _log(row, 'call_clicked', 'Call button tapped → $phone');
     await _markHeadTcContact(row);
     return phone;
@@ -395,12 +433,32 @@ class LeadRepository {
             .isFilter('submitted_at', null)
             .select('id')))
         .isNotEmpty;
-    final opened = _openAttempts[lead.id];
-    if (!(opened != null && await submit(opened)) && !await submit(await _acquireLock(lead.id))) {
-      throw const AppException('The call could not be saved. Please try again.');
+    final opened = await _opened(lead.id);
+    final openedAt = await _openedTime(lead.id);
+    String? savedId;
+    // A retry after a lost answer: the attempt may already hold this result.
+    if (opened != null && (await submit(opened) || await _alreadySaved(opened, outcome, text))) savedId = opened;
+    if (savedId == null) {
+      final fresh = await _acquireLock(lead.id);
+      if (await submit(fresh)) savedId = fresh;
     }
-    _openAttempts.remove(lead.id);
-    await _closeStaleAttempts(lead.id, outcome);
+    if (savedId == null) throw const AppException('The call could not be saved. Please try again.');
+    _lastSaved[lead.id] = SavedCall(
+      attemptId: savedId,
+      leadId: lead.id,
+      phone: lead.phone ?? '',
+      outcome: outcome,
+      startedAt: savedId == opened ? (openedAt ?? now) : now,
+      savedAt: now,
+    );
+    await _forget(lead.id);
+    // The call is saved: a failed release must not fail the save (a retry would
+    // count the call twice). Leftover locks expire on their own in 90 s.
+    try {
+      await _releaseOtherAttempts(lead.id);
+    } on AppException {
+      // ignore
+    }
 
     // Steps 2-4 can fail half way: the caller can finish them with [finishCall].
     final save = CallSave(
@@ -544,10 +602,35 @@ class LeadRepository {
       .eq('status', 'pending')
       .order('created_at', ascending: false));
 
-  Future<void> _closeStaleAttempts(String leadId, String outcome) async {
+  Future<void> _submitAs(String attemptId, String outcome, String remarks) => api(() => db
+      .from('call_attempts')
+      .update({'outcome': outcome, 'remarks': remarks, 'submitted_at': _iso(DateTime.now()), 'locked_until': null})
+      .eq('id', attemptId)
+      .eq('staff_id', _me.id)
+      .isFilter('submitted_at', null)
+      .select('id'));
+
+  /// Whether this attempt was already saved with exactly this result (the
+  /// earlier save reached the server but its answer did not reach the phone).
+  Future<bool> _alreadySaved(String attemptId, String outcome, String remarks) async {
+    final rows = await api(() => db
+        .from('call_attempts')
+        .select('id, submitted_at, outcome, remarks')
+        .eq('id', attemptId)
+        .eq('staff_id', _me.id)
+        .limit(1));
+    if (rows.isEmpty) return false;
+    final r = rows.first;
+    return r['submitted_at'] != null && r['outcome'] == outcome && r['remarks'] == remarks;
+  }
+
+  /// Releases this person's leftover call locks on the lead. They are NOT
+  /// marked as saved: every saved attempt becomes one row of the call
+  /// ledger, and one intended call must count once.
+  Future<void> _releaseOtherAttempts(String leadId) async {
     await api(() => db
         .from('call_attempts')
-        .update({'submitted_at': _iso(DateTime.now()), 'locked_until': null, 'outcome': outcome})
+        .update({'locked_until': null})
         .eq('lead_id', leadId)
         .eq('staff_id', _me.id)
         .isFilter('submitted_at', null));
@@ -651,7 +734,12 @@ class LeadRepository {
     await _log(row, 'status', 'Status: ${row['status']} → Sale Closed · closure: $reason');
     await _log(row, 'closed', 'Sale closed by ${_me.name} · $reason');
     try {
-      await _closeStaleAttempts(leadId, 'Sale Closed');
+      // The call that closed the sale is saved once (one ledger row); other
+      // leftover attempts only lose their lock.
+      final opened = await _opened(leadId);
+      if (opened != null) await _submitAs(opened, 'Sale Closed', remark);
+      await _forget(leadId);
+      await _releaseOtherAttempts(leadId);
     } on AppException {
       // The sale is saved; an open attempt only holds a 90-second lock.
     }
@@ -757,7 +845,7 @@ class LeadRepository {
     final row = await api(
       () => db.from('leads').select(_columns).eq('id', leadId).isFilter('deleted_at', null).maybeSingle(),
     );
-    if (row == null) throw const AppException('This lead is not available to you any more.');
+    if (row == null) throw const NotAvailableException('This lead is not available to you any more.');
     return row;
   }
 

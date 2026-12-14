@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/widgets.dart';
 import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
+import '../recordings/upload/attach_recording_sheet.dart';
 import 'sheets.dart';
 
 /// Call → dialer → back to the app → outcome form. Opening the dialer is never
@@ -55,6 +56,7 @@ mixin CallFlow<T extends StatefulWidget> on State<T> implements WidgetsBindingOb
   }
 
   Future<void> openOutcome(Lead lead) async {
+    final before = leadRepo.lastSavedCall(lead.id);
     final needsClosure = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -63,6 +65,7 @@ mixin CallFlow<T extends StatefulWidget> on State<T> implements WidgetsBindingOb
     );
     if (!mounted) return;
     await onLeadSaved();
+    if (mounted) await offerRecordingAfterSave(context, before: before, after: leadRepo.lastSavedCall(lead.id));
     if (needsClosure == true && mounted) await openCloseSale(lead);
   }
 

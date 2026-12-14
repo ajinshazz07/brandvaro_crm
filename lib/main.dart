@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/api.dart';
 import 'core/config/supabase_config.dart';
 import 'core/deep_links.dart';
 import 'core/i18n/app_language.dart';
@@ -19,6 +20,11 @@ import 'repositories/dashboard_repository.dart';
 import 'repositories/notification_repository.dart';
 import 'repositories/lead_repository.dart';
 import 'repositories/settings_repository.dart';
+import 'repositories/recordings_repository.dart';
+import 'features/recordings/upload/attach_recording_sheet.dart';
+import 'features/recordings/upload/phone_audio.dart';
+import 'features/recordings/upload/upload_availability.dart';
+import 'features/recordings/upload/upload_queue.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +51,8 @@ Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) 
         RepositoryProvider(create: (_) => DashboardRepository()),
         RepositoryProvider(create: (_) => NotificationRepository()),
         RepositoryProvider(create: (_) => SettingsRepository(auth)),
+        RepositoryProvider(create: (_) => RecordingsRepository()),
+        RepositoryProvider(create: (_) => _phoneUploads()),
         RepositoryProvider.value(value: theme),
       ],
       child: BlocProvider(
@@ -52,6 +60,19 @@ Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) 
         child: const App(),
       ),
     );
+
+PhoneUploads _phoneUploads() {
+  final availability = UploadAvailability(baseUrl: SupabaseConfig.url, apiKey: SupabaseConfig.publishableKey);
+  return PhoneUploads(
+    queue: RecordingUploadQueue(
+      HttpRecordingUploader(baseUrl: SupabaseConfig.url, apiKey: SupabaseConfig.publishableKey),
+      userId: () => db.auth.currentUser?.id,
+      token: () => db.auth.currentSession?.accessToken,
+    ),
+    finder: RecordingFinder(),
+    available: availability.available,
+  );
+}
 
 /// Initialises Supabase once. Returns a message when the app cannot start.
 Future<String?> _startSupabase() async {
@@ -114,7 +135,10 @@ class App extends StatelessWidget {
           builder: (context, state) => switch (state) {
             SessionChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
             SignedOut() => const LoginPage(),
-            SignedIn(:final user) => HomeShell(user: user, links: context.read<DeepLinks>()),
+            SignedIn(:final user) => UploadPump(
+                queue: context.read<PhoneUploads>().queue,
+                child: HomeShell(user: user, links: context.read<DeepLinks>()),
+              ),
             NoRole() => const _Message(
                 text: 'Your account has no role yet.\nAsk your manager or Brandvaro support to set it up.',
               ),

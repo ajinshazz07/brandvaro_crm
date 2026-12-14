@@ -1,0 +1,216 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:auto_lead_pro/core/api.dart';
+import 'package:auto_lead_pro/features/recordings/upload/upload_queue.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class FakeUploader implements RecordingUploader {
+  final sent = <UploadJob>[];
+  final answers = <int>[];
+  Completer<void>? gate;
+  @override
+  Future<int> send(UploadJob job, String accessToken) async {
+    sent.add(job);
+    await gate?.future;
+    return answers.isEmpty ? 200 : answers.removeAt(0);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeUploader up;
+  late DateTime clock;
+  late Directory dir;
+  String? user = 'u1';
+
+  RecordingUploadQueue make() => RecordingUploadQueue(up, now: () => clock, userId: () => user, token: () => user == null ? null : 'tok', autoTimer: false);
+
+  Future<String> file(String name, [int bytes = 1000]) async {
+    final f = File('${dir.path}/$name');
+    await f.writeAsBytes(List.filled(bytes, 7));
+    return f.path;
+  }
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    up = FakeUploader();
+    clock = DateTime(2026, 12, 15, 10);
+    user = 'u1';
+    dir = await Directory.systemTemp.createTemp('uploads');
+  });
+  tearDown(() async => dir.delete(recursive: true));
+
+  test('adding returns once queued, without waiting for the network', () async {
+    up.gate = Completer();
+    final q = make();
+    await q.addUpload('att9', await file('a.m4a'));
+    expect((await q.pending()).single.attemptId, 'att9');
+    up.gate!.complete();
+    await q.idle;
+    expect(await q.pending(), isEmpty);
+  });
+
+  test('an upload is hashed, sent with the attempt id, then its cached file is deleted', () async {
+    final q = make();
+    final path = await file('a.m4a');
+    await q.addUpload('att1', path, durationSeconds: 61); await RecordingUploadQueue.active!.idle;
+    expect(up.sent.single.attemptId, 'att1');
+    expect(up.sent.single.kind, 'upload');
+    expect(up.sent.single.sha256, hasLength(64));
+    expect(up.sent.single.durationSeconds, 61);
+    expect(File(path).existsSync(), isFalse);
+    expect(q.states.value['att1']!.phase, UploadPhase.done);
+    expect(await make().pending(), isEmpty);
+  });
+
+  test('a skip is sent without a file', () async {
+    final q = make();
+    await q.addSkip('att2'); await RecordingUploadQueue.active!.idle;
+    expect(up.sent.single.kind, 'skip');
+    expect(up.sent.single.path, isNull);
+  });
+
+  test('409: finished, with the reason shown, file deleted', () async {
+    up.answers.add(409);
+    final q = make();
+    final path = await file('a.m4a');
+    await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
+    expect(q.states.value['att1']!.phase, UploadPhase.failed);
+    expect(q.states.value['att1']!.message, 'This call already has a recording, or this file is attached to another call.');
+    expect(File(path).existsSync(), isFalse);
+    expect(await make().pending(), isEmpty, reason: 'never sent again');
+  });
+
+  for (final status in [404, 0, 429, 500, 503]) {
+    test('$status: retried later with growing waits', () async {
+      up.answers.addAll([status, status]);
+      final q = make();
+      await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
+      var job = (await q.pending()).single;
+      expect(job.attempts, 1);
+      expect(job.nextAt, clock.add(const Duration(minutes: 2)));
+      await q.process(); // not due yet
+      expect(up.sent, hasLength(1));
+      clock = clock.add(const Duration(minutes: 3));
+      await q.process();
+      job = (await q.pending()).single;
+      expect(job.attempts, 2);
+      expect(job.nextAt, clock.add(const Duration(minutes: 4)));
+      clock = clock.add(const Duration(minutes: 5));
+      await q.process(); // third answer: 200
+      expect(await q.pending(), isEmpty);
+      expect(up.sent, hasLength(3));
+    });
+  }
+
+  test('409 on a retry (the first send worked but its answer was lost): done, not an error', () async {
+    up.answers.addAll([0, 409]);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
+    clock = clock.add(const Duration(minutes: 3));
+    await q.process();
+    expect(q.states.value['att1']!.phase, UploadPhase.done);
+    expect(await q.failed(), isEmpty);
+  });
+
+  test('waits are capped at 30 minutes', () => expect(retryWait(10), const Duration(minutes: 30)));
+
+  test('401: waits for sign-in without counting a try', () async {
+    up.answers.add(401);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
+    final job = (await q.pending()).single;
+    expect(job.attempts, 0);
+    expect(q.states.value['att1']!.phase, UploadPhase.queued);
+  });
+
+  for (final (status, message) in [
+    (400, 'The server refused this file: it is not a call recording.'),
+    (403, 'This call belongs to someone else.'),
+    (410, 'This call is too old or was not answered, so no recording can be added.'),
+    (413, 'This recording is larger than 50 MB.'),
+  ]) {
+    test('$status: failed with a readable reason, file deleted', () async {
+      up.answers.add(status);
+      final q = make();
+      final path = await file('a.m4a');
+      await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
+      expect(q.states.value['att1']!.message, message);
+      expect(File(path).existsSync(), isFalse);
+      expect(await q.pending(), isEmpty);
+      expect((await q.failed()).single.lastError, message);
+    });
+  }
+
+  test('gives up after 48 hours', () async {
+    up.answers.addAll([503, 503]);
+    final q = make();
+    final path = await file('a.m4a');
+    await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
+    clock = clock.add(const Duration(hours: 49));
+    await q.process();
+    expect(q.states.value['att1']!.message, 'Upload gave up after 48 hours.');
+    expect(File(path).existsSync(), isFalse);
+    expect(up.sent, hasLength(1), reason: 'not sent again after the window');
+  });
+
+  test('jobs survive an app restart', () async {
+    up.answers.add(0);
+    await make().addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
+    clock = clock.add(const Duration(minutes: 5));
+    final again = make();
+    await again.process();
+    expect(up.sent, hasLength(2));
+    expect(await again.pending(), isEmpty);
+  });
+
+  test("another person's jobs are not sent", () async {
+    up.answers.add(0);
+    await make().addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
+    user = 'u2';
+    clock = clock.add(const Duration(minutes: 5));
+    await make().process();
+    expect(up.sent, hasLength(1));
+  });
+
+  test('clearing (sign-out) deletes the jobs and their cached files', () async {
+    up.answers.add(0);
+    final q = make();
+    final path = await file('a.m4a');
+    await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
+    await RecordingUploadQueue.clearStored();
+    expect(File(path).existsSync(), isFalse);
+    expect(await make().pending(), isEmpty);
+  });
+
+  test('a file over 50 MB is refused before anything is sent', () async {
+    final q = make();
+    final path = await file('big.m4a', 50 * 1024 * 1024 + 1);
+    await expectLater(q.addUpload('att1', path),
+        throwsA(isA<AppException>().having((e) => e.message, 'message', 'This recording is larger than 50 MB.')));
+    expect(up.sent, isEmpty);
+    expect(File(path).existsSync(), isFalse);
+  });
+
+  test('two runs at the same time send each job once', () async {
+    up.answers.add(0);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a')); await RecordingUploadQueue.active!.idle;
+    clock = clock.add(const Duration(minutes: 5));
+    up.gate = Completer();
+    final a = q.process(), b = q.process();
+    up.gate!.complete();
+    await Future.wait([a, b]);
+    expect(up.sent, hasLength(2), reason: 'first try + one retry, not two');
+  });
+
+  test('a job read back from storage keeps every field', () {
+    final j = UploadJob(
+        userId: 'u', attemptId: 'a', kind: 'upload', path: '/p', sha256: 'h', sizeBytes: 5, durationSeconds: 9,
+        createdAt: clock, attempts: 2, nextAt: clock, lastError: 'x');
+    final back = UploadJob.fromJson(j.toJson());
+    expect(back.toJson(), j.toJson());
+  });
+}

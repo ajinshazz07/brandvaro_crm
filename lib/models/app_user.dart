@@ -85,6 +85,13 @@ class AppUser {
 
   List<String> get branchIds => {for (final r in roles) if (r.branchId != null) r.branchId!}.toList();
 
+  /// Call Recordings page, dashboard recording cards and playback. Only hides
+  /// entry points: the server checks every recording request itself.
+  bool get canPlayRecordings => roles.any((r) => _recordingRoles.contains(r.role));
+  static const _recordingRoles = {
+    AppRole.superAdmin, AppRole.owner, AppRole.bdm, AppRole.areaManager, AppRole.manager, AppRole.headTelecaller,
+  };
+
   bool get isTelecaller => topRole == AppRole.telecaller;
   bool get isHeadTelecaller => topRole == AppRole.headTelecaller;
   bool get isFieldStaff => isTelecaller || isHeadTelecaller;

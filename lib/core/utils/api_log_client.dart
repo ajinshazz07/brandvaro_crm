@@ -30,6 +30,9 @@ class ApiLogClient extends http.BaseClient {
     'notes', 'note', 'p_search', 'raw_payload', 'lead_source_metadata', 'user_metadata', 'identities', 'identity_data', 'payload',
   };
 
+  /// Answers that carry private links or call passes: never printed.
+  static final _hiddenAnswer = RegExp(r'/functions/v1/(get-recording-url|livekit-call)$');
+
   /// Here `name` is a dealership or branch, not a person.
   static final _businessPath = RegExp(r'/rest/v1/(branches|clients)$');
 
@@ -60,8 +63,9 @@ class ApiLogClient extends http.BaseClient {
       }
       // The body can be read once, so read it here and hand on a copy.
       final bytes = await res.stream.toBytes();
+      final hidden = _hiddenAnswer.hasMatch(request.url.path);
       _print(() => '$head (${watch.elapsedMilliseconds} ms)${_range(res)}'
-          '${bytes.isEmpty ? '' : '\n${_pretty(utf8.decode(bytes, allowMalformed: true), request.url)}'}');
+          '${bytes.isEmpty ? '' : hidden ? ' (answer hidden: private link or call pass)' : '\n${_pretty(utf8.decode(bytes, allowMalformed: true), request.url)}'}');
       return http.StreamedResponse(
         http.ByteStream.fromBytes(bytes),
         res.statusCode,

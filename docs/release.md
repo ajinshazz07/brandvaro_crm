@@ -26,6 +26,11 @@ Debug logging of API calls exists only in debug builds.
 - Shared with third parties: no (service providers only).
 - Encrypted in transit: yes. Users can request deletion: yes, via dealership/contact email.
 - No ads, no location, no contacts, no call logs, no photos.
+- **Audio (since call recordings):** the app reads the phone's call recordings
+  (READ_MEDIA_AUDIO; READ_EXTERNAL_STORAGE up to Android 12) and uploads one only after
+  the staff member confirms it, for an answered call they saved. Declare "Audio: voice or
+  sound recordings", collected, not shared, required for the feature, encrypted in transit.
+  Tell staff and customers that calls may be recorded (owner's wording and retention period).
 - Privacy policy URL: publish `docs/privacy-policy.md` once completed.
 
 ## Before the first upload
@@ -34,3 +39,11 @@ Debug logging of API calls exists only in debug builds.
 3. Store listing: short and full description, 512×512 icon (`assets/icon/icon-512.png`),
    feature graphic 1024×500, at least 2 phone screenshots.
 4. Start with **Internal testing** (up to 100 testers by email).
+
+## Before releasing call recordings
+1. The web owner has deployed `upload-call-recording` (see `server/upload-call-recording/README.md`).
+   Until then the app never offers an upload (it checks for the function).
+2. The owner has approved the consent text (`recordingConsentText` in
+   `lib/features/recordings/upload/attach_recording_sheet.dart`) and the retention period.
+3. The live checks in `docs/plans/2026-12-14-call-recordings.md` (Task 8) and
+   `docs/plans/2026-12-14-phone-recording-upload.md` (Task 7) are done.

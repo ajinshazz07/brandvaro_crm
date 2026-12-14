@@ -14,7 +14,8 @@ class AsyncBody<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (state) {
         Loading() => const Center(child: CircularProgressIndicator()),
-        Failed(:final message) => ErrorView(message: message, onRetry: onRetry),
+        Failed(:final message, canRetry: true) => ErrorView(message: message, onRetry: onRetry),
+        Failed(:final message) => NotAvailableView(message: message),
         Loaded(:final data) => builder(data),
       };
 }
@@ -34,6 +35,32 @@ class ErrorView extends StatelessWidget {
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
             FilledButton(onPressed: onRetry, child: const Text('Retry')),
+          ]),
+        ),
+      );
+}
+
+/// For a record the user cannot open: an access answer, not a network one,
+/// so no Retry.
+class NotAvailableView extends StatelessWidget {
+  final String message;
+  const NotAvailableView({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.lock_outline, size: 48),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 4),
+            const Text('It may have been deleted, or moved out of your branch or your leads.',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+            if (Navigator.canPop(context)) ...[
+              const SizedBox(height: 12),
+              FilledButton(onPressed: () => Navigator.maybePop(context), child: const Text('Go back')),
+            ],
           ]),
         ),
       );
