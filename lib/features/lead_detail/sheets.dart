@@ -79,7 +79,10 @@ Widget _text(TextEditingController c, String label, {int lines = 1, TextInputTyp
 class CallOutcomeSheet extends StatefulWidget {
   final Lead lead;
   final LeadRepository repo;
-  const CallOutcomeSheet({super.key, required this.lead, required this.repo});
+
+  /// Measured length of an in-app call; replaces the typed duration.
+  final int? talkSeconds;
+  const CallOutcomeSheet({super.key, required this.lead, required this.repo, this.talkSeconds});
 
   @override
   State<CallOutcomeSheet> createState() => _CallOutcomeSheetState();
@@ -146,7 +149,7 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
         outcome: _outcome!,
         remarks: _remarks.text,
         nextFollowup: _followup,
-        durationSec: minutes == null ? null : minutes * 60,
+        durationSec: widget.talkSeconds ?? (minutes == null ? null : minutes * 60),
         model: _model.text,
         paymentType: _payment,
         temperature: _temperature,
@@ -200,7 +203,7 @@ class _CallOutcomeSheetState extends State<CallOutcomeSheet> {
               _dropdown('Interest', _temperature, LeadOptions.temperatures, (v) => setState(() => _temperature = v)),
               _text(_model, 'Model'),
               _dropdown('Payment', _payment, LeadOptions.paymentTypes, (v) => setState(() => _payment = v)),
-              _text(_duration, 'Duration in minutes (optional)', type: TextInputType.number),
+              if (widget.talkSeconds == null) _text(_duration, 'Duration in minutes (optional)', type: TextInputType.number),
             ],
     );
   }

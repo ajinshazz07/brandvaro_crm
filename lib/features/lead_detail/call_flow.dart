@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/widgets.dart';
 import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
+import '../call/app_call_page.dart';
 import '../recordings/upload/attach_recording_sheet.dart';
 import 'sheets.dart';
 
@@ -55,13 +56,25 @@ mixin CallFlow<T extends StatefulWidget> on State<T> implements WidgetsBindingOb
     }
   }
 
-  Future<void> openOutcome(Lead lead) async {
+  /// In-app call (recorded by the call server), then the same result form
+  /// with the measured talk time. A call that never started opens no form.
+  Future<void> appCallLead(Lead lead) async {
+    if (callBusy) return;
+    final talked = await Navigator.of(context).push<int>(
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => AppCallPage(lead: lead, repo: leadRepo)),
+    );
+    if (!mounted) return;
+    if (talked == null) return onLeadSaved(); // never started: show the current state
+    await openOutcome(lead, talkSeconds: talked);
+  }
+
+  Future<void> openOutcome(Lead lead, {int? talkSeconds}) async {
     final before = leadRepo.lastSavedCall(lead.id);
     final needsClosure = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       isDismissible: false,
-      builder: (_) => CallOutcomeSheet(lead: lead, repo: leadRepo),
+      builder: (_) => CallOutcomeSheet(lead: lead, repo: leadRepo, talkSeconds: talkSeconds),
     );
     if (!mounted) return;
     await onLeadSaved();
