@@ -1,0 +1,145 @@
+# Brandvaro staff app ↔ Lovable backend: contract for call recordings
+
+**For Lovable (the web CRM project).** This file lists everything the Flutter staff app
+(this repo) uses from the shared Supabase backend for calls and call recordings.
+
+**How we work:**
+1. Lovable reads this file and the code it points to.
+2. Lovable builds or confirms the backend side.
+3. Lovable answers with an implementation-plan PDF for the Flutter app, which the owner drops into the Flutter project.
+
+After each update the Flutter side adds a change report in `docs/updates/`.
+
+- **Backend:** one Supabase project, `frrvdnvtvaaahvdzdsik`, shared by the web CRM and this app: same users, roles, row-level security and tables.
+- **App:** Flutter, Android first (iOS later). It signs in with Supabase Auth and calls only RPCs, tables under RLS and Edge Functions, always with the user's own session.
+- **Rules both sides keep:**
+  - No database change (table, column, function, RLS policy, trigger) without the owner's written approval. Each change must be listed in the plan PDF with its reason and impact.
+  - No secret in the app: no service-role key, `RECORDING_INGEST_SECRET`, `LIVEKIT_API_KEY` or `LIVEKIT_API_SECRET`, and no customer join pass in logs.
+  - Times are stored in UTC; the CRM shows them in IST (UTC+05:30).
+
+---
+
+## 1. What the app already uses (please confirm the names and types)
+
+### 1.1 Starting and saving a call (the call ledger)
+| Step | What the app does | Where |
+|---|---|---|
+| Call tap | `rpc acquire_call_lock(p_lead_id uuid, p_ttl_seconds int = 90)` → `{ ok, attempt_id }` | `lib/repositories/lead_repository.dart` (startCall) |
+| Save result | `update call_attempts set outcome, remarks, submitted_at = now, locked_until = null where id = <attempt_id> and submitted_at is null` | same file (logCall) |
+| After save | `update call_attempts set locked_until = null where lead_id = … and staff_id = me and submitted_at is null` (unlocks only; never stamps other attempts) | same file |
+
+The app expects the trigger **`call_attempts_log_to_ledger`** to turn each submitted attempt into **exactly one** `call_logs` row.
+
+Outcome to call status:
+- Not Answered → `no_answer`
+- Busy → `busy`
+- Switched Off, Wrong Number → `failed`
+- Every other outcome → `answered`
+
+The attempt id is kept on the phone for 2 hours, so a call saved after an app restart goes to the same attempt.
+
+### 1.2 Call Recordings list, totals and filters
+All three RPCs take the same filter parameters. The app sends only the ones that are set.
+
+| Parameter | Value the app sends |
+|---|---|
+| `_from` | `'2026-12-14T00:00:00+05:30'` (IST midnight, inclusive) |
+| `_to` | next IST midnight (exclusive) |
+| `_client_id`, `_telecaller_id` | uuid |
+| `_call_status` | `answered` / `no_answer` / `busy` / `failed` |
+| `_recording_status` | `available` / `processing` / `failed` / `none` |
+| `_call_type` | text (not shown on screen yet) |
+| `_search` | name or phone text |
+| `_limit`, `_offset` | list only: the app asks for 26 rows and shows 25 per page |
+
+- **`list_call_recordings`** must return an array of rows. The app accepts these field names (first match wins); please tell us the real ones:
+  - id: `call_log_id` | `id`
+  - `recording_id`
+  - time: `started_at` | `call_started_at` | `created_at`
+  - `lead_id`
+  - lead name: `lead_name` | `customer_name`
+  - phone: `phone_number` | `lead_phone` | `phone`
+  - staff name: `telecaller_name` | `staff_name`
+  - dealership: `client_name` | `dealership_name`
+  - `call_type`, `call_status`, `recording_status`
+  - duration: `duration_seconds` | `recording_duration` | `duration_sec`
+- **`call_recording_summary`** must return one object, or a one-row array, with:
+  - total: `total_calls` | `total`
+  - answered: `answered_calls` | `answered`
+  - available: `available_recordings` | `recordings_available` | `available`
+  - waiting: `processing_recordings` | `recordings_processing` | `processing`
+  - failed: `failed_recordings` | `recordings_failed` | `failed`
+  - missing: `missing_recordings` | `recordings_missing` | `missing`, or one combined key: `failed_or_missing` | `missing_or_failed` | `failed_missing`
+  - talk time: `total_duration_seconds`
+- **`call_recording_filter_options(_from, _to)`** must return:
+  - dealerships: `clients` | `dealerships`
+  - staff: `telecallers` | `staff`
+  - each item: `{ id, name | full_name | label }`
+
+**Who sees recordings:** super admin, owner, BDM, area manager, manager and head telecaller. Telecallers and viewers get none. The server must enforce this, not only the app.
+
+### 1.3 Playback
+- `POST functions/v1/get-recording-url { "recording_id": uuid }` → `{ url }`, an https link that lasts about 300 s.
+- The app renews the link after 290 s.
+- Errors the app understands:
+
+| Code | Meaning |
+|---|---|
+| 401 | sign in again |
+| 404 | not available, or not allowed |
+| 409 | still processing |
+| 503 / other | try again |
+
+### 1.4 Phone recording upload (Android, new in this update)
+After an answered call is saved, the app finds the phone's own call recording, the staff member confirms it, and the app uploads it.
+
+- **Upload:** `POST functions/v1/upload-call-recording`
+  - Headers: `Authorization: Bearer <staff session>`, `apikey`.
+  - Fields: `call_attempt_id`, `kind = upload | skip`, `sha256`, `duration_seconds`, `file` (≤ 50 MB; m4a/3gp/amr/ogg/mp3/wav).
+- **The function's code is in `server/upload-call-recording/`** (index.ts, logic.ts, logic.test.ts, README.md). It:
+  - checks the session;
+  - reads the attempt as that user (RLS applies);
+  - checks it is theirs, saved, under 48 h old and answered;
+  - checks the file's type and hash;
+  - forwards to the existing **`ingest-call-recording`** with `x-recording-secret` from the function's environment, with `provider_recording_id = phone-sha256:<hash>` (skip: `phone-skip:<attempt>` and `status=failed`).
+- **Answers the app expects:**
+
+| Code | App action |
+|---|---|
+| 200 | done |
+| 409 | already has a recording, or the file is used elsewhere: final |
+| 400, 403, 410, 413 | refused: final |
+| 401 | sign in again |
+| 404, 429, 5xx | retry later, for up to 48 h |
+| OPTIONS answered by anything except 404 | the function is deployed: the app turns the upload offer on |
+
+---
+
+## 2. What we need from Lovable (please answer in your plan PDF)
+
+1. **A function named `upload-call-recording` already exists** on the server.
+   - It answers OPTIONS with 200 and POST without a session with 401. Ours answers OPTIONS with 204.
+   - Is it ours, from `server/upload-call-recording/`? If it is yours, describe its contract or rename one of them.
+   - Until this is settled, Android phones running the current app will offer uploads to it.
+2. **Deploy or confirm** `upload-call-recording` with secrets `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `RECORDING_INGEST_SECRET`, then run the README smoke test.
+3. **Confirm `ingest-call-recording`:**
+   - It answers 409 for a `provider_recording_id` it has already stored.
+   - A `status=failed` (skip) never overwrites an `available` recording.
+   - Phone uploads are stored in the same private bucket as LiveKit recordings.
+4. **Confirm RLS:** a staff member can `select id, staff_id, submitted_at, outcome from call_attempts` for their own attempts. The upload function depends on it.
+5. **Confirm the exact field names** in section 1.2 (send one example row of each RPC, with no customer data).
+6. **Owner decisions** to record:
+   - the consent text shown before upload (the app's placeholder: "The phone's recording of this call will be uploaded to the CRM. Only managers in your dealership can play it.");
+   - how long recordings are kept.
+7. **Next phase (in-app calling with LiveKit):**
+   - the `livekit-call` contract (`start` / `end`);
+   - how the customer receives `customer_token` (customer app, or a web link);
+   - `LIVEKIT_URL = wss://calls.brandvaro.com`. That domain has no DNS record yet, so the call server is not running.
+
+## 3. What the plan PDF for the Flutter app should contain
+For each change:
+- the backend object (function, RPC or table) with its exact request and response;
+- error codes;
+- who may call it;
+- any database change, marked **NEEDS OWNER APPROVAL** with its reason and impact;
+- how to test it on the Test dealership.
