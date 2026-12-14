@@ -5,7 +5,11 @@ class SavedCall {
 
   /// When Call was tapped (or [savedAt] if the call was logged without a tap).
   final DateTime startedAt, savedAt;
+
+  /// Made with App call: the call server records it, not the phone.
+  final bool viaApp;
   const SavedCall({
+    this.viaApp = false,
     required this.attemptId,
     required this.leadId,
     required this.phone,

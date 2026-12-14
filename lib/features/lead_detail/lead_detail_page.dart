@@ -12,6 +12,7 @@ import '../../models/app_user.dart';
 import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
+import '../call/call_line.dart';
 import 'call_flow.dart';
 import 'lead_share.dart';
 import 'sheets.dart';
@@ -316,6 +317,12 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
           icon: const Icon(Icons.call),
           label: const Text('Call'),
         ),
+        if (appCallsEnabled)
+          OutlinedButton.icon(
+            onPressed: _busy || callBusy || d.otherCallerUntil != null ? null : () => appCallLead(l),
+            icon: const Icon(Icons.headset_mic),
+            label: const Text('App call'),
+          ),
         OutlinedButton.icon(
           onPressed: () => _whatsApp(l),
           icon: const Icon(Icons.chat),

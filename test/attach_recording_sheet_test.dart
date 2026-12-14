@@ -206,6 +206,14 @@ void main() {
       expect(find.text(recordingConsentText), findsNothing);
     });
 
+    testWidgets('an app call (recorded by the call server): nothing opens', (t) async {
+      final s = saved();
+      await run(t,
+          after: SavedCall(
+              attemptId: s.attemptId, leadId: s.leadId, phone: s.phone, outcome: s.outcome, startedAt: s.startedAt, savedAt: s.savedAt, viaApp: true));
+      expect(find.text(recordingConsentText), findsNothing);
+    });
+
     testWidgets('server not ready: nothing opens', (t) async {
       await run(t, after: saved(), ready: false);
       expect(find.text(recordingConsentText), findsNothing);

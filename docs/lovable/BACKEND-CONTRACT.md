@@ -113,6 +113,19 @@ After an answered call is saved, the app finds the phone's own call recording, t
 | 404, 429, 5xx | retry later, for up to 48 h |
 | OPTIONS answered by anything except 404 | the function is deployed: the app turns the upload offer on |
 
+### 1.5 In-app calls (App call, built with APP_CALLS=true; added in update 2)
+- **Start:** `POST functions/v1/livekit-call {action: "start", call_attempt_id}` → `{url, room, call_attempt_id, staff_token, customer_token}`. All five are required.
+  - The attempt comes from `acquire_call_lock`, exactly as for a SIM call, and is kept for 2 h.
+  - The staff app joins with `staff_token`. It never logs the passes.
+- **End:** `POST livekit-call {action: "end", call_attempt_id}`, sent once when the call ends.
+  - Also sent if the app fails to connect after the room was opened.
+- **Errors:**
+  - A JSON `{error: "text"}` is shown to staff exactly as sent.
+  - A 401 without text → "Please sign in again."
+  - Anything else → "The call server did not respond. Retry."
+- **Customer participants** must have an identity starting with `customer-`. The app uses it to tell the customer apart from the recorder.
+- **After an app call** the app saves the result with the measured talk time (`duration_sec`) and never offers a phone-recording upload. The call server's recording is the one that attaches.
+
 ---
 
 ## 2. What we need from Lovable (please answer in your plan PDF)
@@ -131,8 +144,8 @@ After an answered call is saved, the app finds the phone's own call recording, t
 6. **Owner decisions** to record:
    - the consent text shown before upload (the app's placeholder: "The phone's recording of this call will be uploaded to the CRM. Only managers in your dealership can play it.");
    - how long recordings are kept.
-7. **Next phase (in-app calling with LiveKit):**
-   - the `livekit-call` contract (`start` / `end`);
+7. **In-app calling with LiveKit:** the app side is built (section 1.5). Still open:
+   - confirm that customer identities start with `customer-`;
    - how the customer receives `customer_token` (customer app, or a web link);
    - `LIVEKIT_URL = wss://calls.brandvaro.com`. That domain has no DNS record yet, so the call server is not running.
 

@@ -47,3 +47,8 @@ Debug logging of API calls exists only in debug builds.
    `lib/features/recordings/upload/attach_recording_sheet.dart`) and the retention period.
 3. The live checks in `docs/plans/2026-12-14-call-recordings.md` (Task 8) and
    `docs/plans/2026-12-14-phone-recording-upload.md` (Task 7) are done.
+
+## In-app calls (App call)
+- Release builds are made **without** `APP_CALLS` until customers have a way to join and the call server runs.
+- Never build a release with `CALL_PILOT=true`. The app ignores it in release builds anyway.
+- When App call ships, Play Console data safety must add **Audio: voice or sound recordings** (the microphone during app calls; recorded by the call server and kept in the CRM).

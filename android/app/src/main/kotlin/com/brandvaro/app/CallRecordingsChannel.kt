@@ -25,10 +25,14 @@ class CallRecordingsChannel(private val activity: Activity, messenger: BinaryMes
     private val main = Handler(Looper.getMainLooper())
     private var pendingPermission: MethodChannel.Result? = null
 
-    private val permission =
+    private val audioFiles =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
-    private fun granted() = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    /** "microphone" for app calls; anything else means the phone's audio files. */
+    private fun permissionFor(kind: String?) =
+        if (kind == "microphone") Manifest.permission.RECORD_AUDIO else audioFiles
+
+    private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     /** Called by MainActivity with the answer to the system permission dialog. */
     fun onPermissionResult(requestCode: Int, results: IntArray) {
@@ -40,8 +44,9 @@ class CallRecordingsChannel(private val activity: Activity, messenger: BinaryMes
     init {
         MethodChannel(messenger, NAME).setMethodCallHandler { call, result ->
             if (call.method == "requestPermission") {
+                val permission = permissionFor(call.argument<String>("kind"))
                 when {
-                    granted() -> result.success(true)
+                    granted(permission) -> result.success(true)
                     pendingPermission != null -> result.error("busy", "Already asking.", null)
                     else -> {
                         pendingPermission = result

@@ -38,6 +38,8 @@ class PhoneUploads {
 Future<void> offerRecordingAfterSave(BuildContext context,
     {SavedCall? before, SavedCall? after, TargetPlatform? platform}) async {
   if (after == null || identical(after, before)) return;
+  // App calls are recorded by the call server: never offer the phone's file.
+  if (after.viaApp) return;
   PhoneUploads uploads;
   try {
     uploads = context.read<PhoneUploads>();
