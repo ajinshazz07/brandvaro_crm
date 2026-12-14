@@ -18,7 +18,7 @@ class OpenAttemptStore {
     try {
       final v = (await SharedPreferences.getInstance()).getString(_k(userId, leadId));
       final parts = v?.split('|');
-      if (parts == null || parts.length != 2) return null;
+      if (parts == null || parts.length < 2) return null;
       final at = DateTime.fromMillisecondsSinceEpoch(int.tryParse(parts[1]) ?? 0);
       return DateTime.now().difference(at) > maxAge ? null : (parts[0], at);
     } catch (_) {
@@ -26,10 +26,20 @@ class OpenAttemptStore {
     }
   }
 
-  Future<void> put(String userId, String leadId, String attemptId) async {
+  /// Whether the open attempt was started with App call (server-recorded).
+  Future<bool> isApp(String userId, String leadId) async {
+    try {
+      final v = (await SharedPreferences.getInstance()).getString(_k(userId, leadId));
+      return v != null && v.endsWith('|app') && await get(userId, leadId) != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> put(String userId, String leadId, String attemptId, {bool viaApp = false}) async {
     try {
       await (await SharedPreferences.getInstance())
-          .setString(_k(userId, leadId), '$attemptId|${DateTime.now().millisecondsSinceEpoch}');
+          .setString(_k(userId, leadId), '$attemptId|${DateTime.now().millisecondsSinceEpoch}${viaApp ? '|app' : ''}');
     } catch (_) {
       // The repository still remembers it until the app closes.
     }

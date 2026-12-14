@@ -44,6 +44,11 @@ var loseNextSaveAnswer = false;
 late List<Map<String, dynamic>> leadWideUpdates;
 var leadStatus = 'New';
 
+/// Bodies sent to the livekit-call function, and how it answers.
+late List<Map<String, dynamic>> callServer;
+var callServerStatus = 200;
+Map<String, dynamic>? callServerError;
+
 /// The next lead-wide lock release fails on the network.
 var failNextRelease = false;
 
@@ -59,6 +64,19 @@ http.Response handle(http.Request r) {
     return json({'ok': true, 'attempt_id': id}, r);
   }
   if (p.endsWith('/branch_has_active_head_tc')) return json(false, r);
+  if (p.endsWith('/functions/v1/livekit-call')) {
+    final body = Map<String, dynamic>.from(jsonDecode(r.body) as Map);
+    callServer.add(body);
+    if (callServerStatus != 200) return json(callServerError ?? {'message': 'down'}, r, callServerStatus);
+    if (body['action'] == 'end') return json({'ok': true}, r);
+    return json({
+      'url': 'wss://calls.example.com',
+      'room': 'crm-${body['call_attempt_id']}',
+      'call_attempt_id': body['call_attempt_id'],
+      'staff_token': 'st',
+      'customer_token': 'ct',
+    }, r);
+  }
   if (p.endsWith('/call_attempts')) {
     final byId = RegExp(r'(?:^|&)id=eq\.([^&]+)').firstMatch(q)?.group(1);
     if (m == 'GET') {
@@ -150,6 +168,9 @@ void main() {
     leadWideUpdates = [];
     failNextRelease = false;
     loseNextSaveAnswer = false;
+    callServer = [];
+    callServerStatus = 200;
+    callServerError = null;
     leadStatus = 'New';
   });
 
@@ -298,6 +319,53 @@ void main() {
 
     test('nothing saved, nothing remembered', () {
       expect(LeadRepository(FakeAuth()).lastSavedCall('L'), isNull);
+    });
+  });
+
+  group('app calls (livekit-call)', () {
+    test('start asks the call server for the attempt the lock opened, and keeps it across a restart', () async {
+      final pass = await LeadRepository(FakeAuth()).startAppCall('L');
+      final opened = attempts.keys.single;
+      expect(callServer.single, {'action': 'start', 'call_attempt_id': opened});
+      expect(pass.attemptId, opened);
+      expect(pass.staffToken, 'st');
+
+      // App closed and opened again before saving.
+      await LeadRepository(FakeAuth()).logCall(lead: sampleLead(), outcome: 'Connected', remarks: 'talked in the app', nextFollowup: DateTime.now().add(const Duration(days: 1)));
+      expect(attempts[opened]!['submitted'], isTrue);
+      expect(lockCalls, 1);
+    });
+
+    test("the server's own message is shown as sent", () async {
+      callServerStatus = 409;
+      callServerError = {'error': 'This call already has a result.'};
+      await expectLater(LeadRepository(FakeAuth()).startAppCall('L'),
+          throwsA(isA<AppException>().having((e) => e.message, 'message', 'This call already has a result.')));
+    });
+
+    test('server down: "The call server did not respond. Retry."', () async {
+      callServerStatus = 503;
+      await expectLater(LeadRepository(FakeAuth()).startAppCall('L'),
+          throwsA(isA<AppException>().having((e) => e.message, 'message', 'The call server did not respond. Retry.')));
+    });
+
+    test('end tells the call server which attempt ended', () async {
+      await LeadRepository(FakeAuth()).endAppCall('A1');
+      expect(callServer.single, {'action': 'end', 'call_attempt_id': 'A1'});
+    });
+
+    test('a result saved after an app call is marked as an app call, also after a restart', () async {
+      await LeadRepository(FakeAuth()).startAppCall('L');
+      final repo = LeadRepository(FakeAuth());
+      await repo.logCall(lead: sampleLead(), outcome: 'Connected', remarks: 'talked in the app', nextFollowup: DateTime.now().add(const Duration(days: 1)));
+      expect(repo.lastSavedCall('L')!.viaApp, isTrue);
+    });
+
+    test('a result saved after a SIM call is not an app call', () async {
+      final repo = LeadRepository(FakeAuth());
+      await repo.startCall('L');
+      await repo.logCall(lead: sampleLead(), outcome: 'Connected', remarks: 'talked on the phone', nextFollowup: DateTime.now().add(const Duration(days: 1)));
+      expect(repo.lastSavedCall('L')!.viaApp, isFalse);
     });
   });
 }

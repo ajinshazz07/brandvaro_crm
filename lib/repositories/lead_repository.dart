@@ -8,6 +8,7 @@ import '../models/lead.dart';
 import '../models/settings.dart';
 import '../models/lead_filter.dart';
 import '../models/saved_call.dart';
+import '../features/call/call_line.dart';
 import '../models/work_queue.dart';
 import 'auth_repository.dart';
 import 'lead_metrics.dart';
@@ -49,15 +50,21 @@ class LeadRepository {
   /// attaching the phone's recording of it).
   SavedCall? lastSavedCall(String leadId) => _lastSaved[leadId];
 
-  Future<void> _remember(String leadId, String attemptId) async {
+  final _openViaApp = <String, bool>{};
+
+  Future<void> _remember(String leadId, String attemptId, {bool viaApp = false}) async {
     _openAttempts[leadId] = attemptId;
     _openedAt[leadId] = DateTime.now();
-    await _attemptStore.put(_me.id, leadId, attemptId);
+    _openViaApp[leadId] = viaApp;
+    await _attemptStore.put(_me.id, leadId, attemptId, viaApp: viaApp);
   }
+
+  Future<bool> _openedViaApp(String leadId) async => _openViaApp[leadId] ?? await _attemptStore.isApp(_me.id, leadId);
 
   Future<void> _forget(String leadId) async {
     _openAttempts.remove(leadId);
     _openedAt.remove(leadId);
+    _openViaApp.remove(leadId);
     await _attemptStore.remove(_me.id, leadId);
   }
   String _iso(DateTime d) => d.toUtc().toIso8601String();
@@ -348,6 +355,39 @@ class LeadRepository {
     return phone;
   }
 
+  /// App call: opens the call attempt (kept across restarts, like Call) and
+  /// gets this call's join passes from the CRM. The result is later saved to
+  /// the same attempt, which is how the server's recording finds its call.
+  Future<CallPass> startAppCall(String leadId) async {
+    final row = await _row(leadId);
+    final attempt = await _acquireLock(leadId);
+    await _remember(leadId, attempt, viaApp: true);
+    await _log(row, 'call_clicked', 'App call button tapped');
+    await _markHeadTcContact(row);
+    try {
+      return CallPass.fromJson(await _callServer('start', attempt));
+    } on FormatException catch (e) {
+      throw AppException(e.message);
+    }
+  }
+
+  /// Closes the room so the server finishes the recording.
+  Future<void> endAppCall(String attemptId) async => _callServer('end', attemptId);
+
+  Future<Map<String, dynamic>> _callServer(String action, String attemptId) => api(() async {
+        try {
+          final res = await db.functions.invoke('livekit-call', body: {'action': action, 'call_attempt_id': attemptId});
+          final data = res.data;
+          if (data is Map) return Map<String, dynamic>.from(data);
+          throw const FormatException('The call server sent an incomplete answer.');
+        } on FunctionException catch (e) {
+          final d = e.details;
+          if (d is Map && d['error'] is String && (d['error'] as String).isNotEmpty) throw AppException(d['error'] as String);
+          if (e.status == 401) throw const AppException('Please sign in again.');
+          throw const AppException('The call server did not respond. Retry.');
+        }
+      });
+
   Future<void> whatsAppClicked(String leadId) async {
     final row = await _row(leadId);
     await _log(row, 'whatsapp_clicked', 'WhatsApp button tapped → ${row['phone']}');
@@ -435,6 +475,7 @@ class LeadRepository {
         .isNotEmpty;
     final opened = await _opened(lead.id);
     final openedAt = await _openedTime(lead.id);
+    final openedViaApp = await _openedViaApp(lead.id);
     String? savedId;
     // A retry after a lost answer: the attempt may already hold this result.
     if (opened != null && (await submit(opened) || await _alreadySaved(opened, outcome, text))) savedId = opened;
@@ -450,6 +491,7 @@ class LeadRepository {
       outcome: outcome,
       startedAt: savedId == opened ? (openedAt ?? now) : now,
       savedAt: now,
+      viaApp: savedId == opened && openedViaApp,
     );
     await _forget(lead.id);
     // The call is saved: a failed release must not fail the save (a retry would
