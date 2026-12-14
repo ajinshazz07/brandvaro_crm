@@ -1,4 +1,6 @@
 import 'package:auto_lead_pro/features/call/call_line.dart';
+import 'package:auto_lead_pro/core/api.dart';
+import 'package:auto_lead_pro/features/call/livekit_line.dart';
 import 'package:auto_lead_pro/features/call/microphone.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +27,14 @@ void main() {
     expect(await askMicrophone(), isFalse);
     expect(calls.single.method, 'requestPermission');
     expect(calls.single.arguments, {'kind': 'microphone'});
+  });
+
+  test('LiveKit line: microphone refused → readable message, no room joined', () async {
+    final line = LiveKitLine(askMicrophone: () async => false);
+    final pass = CallPass.fromJson(fullPass());
+    await expectLater(line.connect(pass),
+        throwsA(isA<AppException>().having((e) => e.message, 'message', 'Allow microphone access in Settings to make app calls.')));
+    await line.hangUp(); // nothing to close
   });
 
   group('CallPass', () {
