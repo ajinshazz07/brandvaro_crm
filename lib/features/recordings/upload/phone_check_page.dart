@@ -30,7 +30,7 @@ class _PhoneCheckPageState extends State<PhoneCheckPage> {
     try {
       r = await checkPhone(widget.finder);
     } catch (_) {
-      r = const PhoneCheckResult(PhoneCheck.noRecordingsYet);
+      r = const PhoneCheckResult(PhoneCheck.couldNotCheck);
     }
     if (mounted) setState(() => _result = r);
   }

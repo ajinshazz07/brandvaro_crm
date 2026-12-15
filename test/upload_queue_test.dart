@@ -157,6 +157,18 @@ void main() {
     expect((await q.failed()).single.lastError, 'This call already has a recording.');
   });
 
+  test('queue changes made at the same moment never undo each other', () async {
+    up.answers.addAll([403, 403]);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a', 1001));
+    await q.idle;
+    await q.addUpload('att2', await file('b.m4a', 1002));
+    await q.idle;
+    expect(await q.failed(), hasLength(2));
+    await Future.wait([q.dismiss('att1'), q.dismiss('att2')]);
+    expect(await q.failed(), isEmpty);
+  });
+
   test('skip jobs stored by an earlier version are dropped (the CRM has no skip)', () async {
     SharedPreferences.setMockInitialValues({
       'recording_uploads':

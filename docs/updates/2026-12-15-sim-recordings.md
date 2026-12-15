@@ -38,8 +38,14 @@
 - **The 48 hours count from the call's save,** as the CRM does, not from queueing.
 - **The "Calls without a recording" card updates as soon as an upload starts.**
 
+## Small fixes (after the review)
+- **AAC and MP3 are told apart by the file's first bytes,** not its name. A WAV file must say `WAVE` inside.
+- **A recording over 25 MB is listed.** Upload then says "This recording is larger than 25 MB." instead of the recording silently missing.
+- **Check this phone says "Couldn't check this phone. Try again."** on an error, instead of blaming the phone's setup.
+- **Upload-queue changes run one at a time,** so two at the same moment can't undo each other.
+
 ## Tests
-Flutter: 1383 tests pass and `flutter analyze` is clean. New tests cover:
+Flutter: 1389 tests pass and `flutter analyze` is clean. New tests cover:
 - labels and refused formats;
 - only three fields sent;
 - skip sends nothing, and old stored skips are dropped;

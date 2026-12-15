@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:auto_lead_pro/features/recordings/upload/attach_recording_sheet.dart';
 import 'package:auto_lead_pro/features/recordings/upload/phone_audio.dart';
 import 'package:auto_lead_pro/features/recordings/upload/upload_queue.dart';
@@ -17,6 +19,7 @@ PhoneAudio rec(String name, {int hoursAgo = 2}) => PhoneAudio(
 class CheckFinder extends RecordingFinder {
   String phoneDialer = 'com.samsung.android.dialer';
   bool allow = true;
+  bool broken = false;
   List<PhoneAudio> recentList = [];
   String? type = 'audio/mp4';
   Duration? askedBack;
@@ -39,6 +42,7 @@ class CheckFinder extends RecordingFinder {
 
   @override
   Future<String?> typeOf(PhoneAudio a) async {
+    if (broken) throw const FileSystemException('copy failed');
     typed.add(a.name);
     return type;
   }
@@ -133,6 +137,14 @@ void main() {
       await t.tap(find.text('Check again'));
       await t.pumpAndSettle();
       expect(find.text('Call recordings on this phone can be attached. Found 1 in the last 7 days.'), findsOneWidget);
+    });
+
+    testWidgets('a failure while checking says so, instead of blaming the phone setup', (t) async {
+      f.recentList = [rec('Call_b.m4a')];
+      f.broken = true;
+      await show(t);
+      expect(find.text("Couldn't check this phone. Try again."), findsOneWidget);
+      expect(find.text('Check again'), findsOneWidget);
     });
 
     testWidgets('Google Phone app', (t) async {

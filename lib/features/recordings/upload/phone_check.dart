@@ -1,7 +1,7 @@
 import 'phone_audio.dart';
 
 /// Whether call recordings from this phone can be attached to calls.
-enum PhoneCheck { works, wrongFormat, noRecordingsYet, googleDialer, noAccess }
+enum PhoneCheck { works, wrongFormat, noRecordingsYet, googleDialer, noAccess, couldNotCheck }
 
 class PhoneCheckResult {
   final PhoneCheck verdict;
@@ -17,6 +17,7 @@ class PhoneCheckResult {
             '(Settings → Record calls → all calls), make one test call, then check again.',
         PhoneCheck.googleDialer => googleDialerMessage,
         PhoneCheck.noAccess => 'The app needs access to audio files to find call recordings.',
+        PhoneCheck.couldNotCheck => "Couldn't check this phone. Try again.",
       };
 }
 

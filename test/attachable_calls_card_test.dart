@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:auto_lead_pro/features/recordings/upload/attach_recording_sheet.dart';
 import 'package:auto_lead_pro/features/recordings/upload/attachable_calls_card.dart';
 import 'package:auto_lead_pro/features/recordings/upload/phone_audio.dart';
@@ -22,6 +24,27 @@ class HandledQueue extends RecordingUploadQueue {
   HandledQueue() : super(_NoSend(), userId: () => 'u', token: () => 't', autoTimer: false);
   @override
   Future<Set<String>> handled() async => done;
+}
+
+class Answer409 implements RecordingUploader {
+  @override
+  Future<int> send(UploadJob job, String accessToken) async => 409;
+}
+
+class OneFile extends RecordingFinder {
+  final Directory dir;
+  OneFile(this.dir) : super(permission: () async => true);
+  @override
+  Future<String> dialer() async => '';
+  @override
+  Future<List<PhoneAudio>> near(SavedCall call) async => [
+        PhoneAudio(
+            uri: 'content://media/1', name: 'Call_1.m4a', relativePath: 'Recordings/Call/', sizeBytes: 64, durationMs: 60000,
+            addedMs: call.startedAt.add(const Duration(minutes: 2)).millisecondsSinceEpoch)
+      ];
+  @override
+  Future<String> copy(PhoneAudio a) async =>
+      (File('${dir.path}/c.m4a')..writeAsBytesSync([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits, ...List.filled(52, 1)])).path;
 }
 
 class NoFiles extends RecordingFinder {
@@ -70,6 +93,28 @@ void main() {
     queue.done = {'a1'};
     queue.states.value = {'a1': const UploadState(UploadPhase.queued)};
     await t.pumpAndSettle();
+    expect(find.text('Add recording'), findsOneWidget);
+  });
+
+  testWidgets('with the real queue: the CRM says the call already has one, and its button goes away', (t) async {
+    final real = RecordingUploadQueue(Answer409(), userId: () => 'u', token: () => 't', autoTimer: false);
+    await t.pumpWidget(RepositoryProvider.value(
+      value: PhoneUploads(queue: real, finder: OneFile(Directory.systemTemp.createTempSync('c')), available: () async => true),
+      child: MaterialApp(home: Scaffold(body: AttachableCallsCard(load: () async => server, platform: TargetPlatform.android))),
+    ));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await t.pumpAndSettle();
+    expect(find.text('Add recording'), findsNWidgets(2));
+    await t.tap(find.text('Add recording').first);
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      await t.tap(find.text('Upload'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await real.idle;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pumpAndSettle();
+    expect((await t.runAsync(real.failed))!.single.lastError, alreadyHasRecording);
     expect(find.text('Add recording'), findsOneWidget);
   });
 

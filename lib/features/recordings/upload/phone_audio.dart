@@ -67,11 +67,12 @@ String? audioContentType(List<int> head, String name) {
 
   if (head.length < 12) return null;
   if (at(0, 'OggS')) return 'audio/ogg';
-  if (at(0, 'RIFF')) return 'audio/wav';
+  if (at(0, 'RIFF')) return at(8, 'WAVE') ? 'audio/wav' : null;
   if (at(4, 'ftyp')) return at(8, '3g') ? null : 'audio/mp4';
   if (head[0] == 0x1a && head[1] == 0x45 && head[2] == 0xdf && head[3] == 0xa3) return 'audio/webm';
   if (at(0, 'ID3')) return 'audio/mpeg';
-  if (head[0] == 0xff && (head[1] & 0xe0) == 0xe0) return name.toLowerCase().endsWith('.aac') ? 'audio/aac' : 'audio/mpeg';
+  // A frame sync: the layer bits are 00 in an ADTS (AAC) header, never in MP3.
+  if (head[0] == 0xff && (head[1] & 0xe0) == 0xe0) return (head[1] & 0x06) == 0 ? 'audio/aac' : 'audio/mpeg';
   return null;
 }
 
@@ -89,7 +90,9 @@ DateTime searchFrom(SavedCall c) =>
 
 DateTime searchTo(SavedCall c) => c.savedAt.add(const Duration(minutes: 10));
 
-bool _usable(PhoneAudio a) => a.looksLikeCallRecording && a.durationMs >= 3000 && a.sizeBytes > 0 && a.sizeBytes <= maxRecordingBytes;
+/// Over 25 MB is still listed: Upload then explains the limit, instead of
+/// the recording silently missing from the list.
+bool _usable(PhoneAudio a) => a.looksLikeCallRecording && a.durationMs >= 3000 && a.sizeBytes > 0;
 
 String _digits(String s) => s.replaceAll(RegExp(r'\D'), '');
 

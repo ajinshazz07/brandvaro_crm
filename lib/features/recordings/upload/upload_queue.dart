@@ -206,6 +206,20 @@ class RecordingUploadQueue {
     }
   }
 
+  /// Every change to the stored queue runs one at a time, so two changes
+  /// made at the same moment (an Upload tap while a send finishes) never
+  /// read the same list and undo each other.
+  static Future<void> _lock = Future.value();
+  static Future<T> _serial<T>(Future<T> Function() change) {
+    final run = _lock.then((_) => change());
+    _lock = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  /// Load, change and save the stored jobs, one change at a time.
+  static Future<void> _mutate(List<UploadJob> Function(List<UploadJob> jobs) change) =>
+      _serial(() async => _save(change(await _load())));
+
   static Future<void> _save(List<UploadJob> jobs) async =>
       (await SharedPreferences.getInstance()).setString(_key, jsonEncode([for (final j in jobs) j.toJson()]));
 
@@ -295,6 +309,10 @@ class RecordingUploadQueue {
 
   Future<void> _rememberSent(UploadJob job) async {
     if (job.sha256 == null) return;
+    await _serial(() => _writeSent(job));
+  }
+
+  Future<void> _writeSent(UploadJob job) async {
     final since = _now().subtract(_remember).millisecondsSinceEpoch;
     final kept = [for (final e in await _loadSent()) if ((e['at'] as int) >= since) e];
     kept.add({'userId': job.userId, 'sha256': job.sha256, 'attemptId': job.attemptId, 'at': _now().millisecondsSinceEpoch});
@@ -302,8 +320,7 @@ class RecordingUploadQueue {
   }
 
   Future<void> _add(UploadJob job) async {
-    final jobs = [for (final j in await _load()) if (j.attemptId != job.attemptId) j, job];
-    await _save(jobs);
+    await _mutate((jobs) => [for (final j in jobs) if (j.attemptId != job.attemptId) j, job]);
     _state(job.attemptId, const UploadState(UploadPhase.queued));
     unawaited(process());
   }
@@ -320,7 +337,7 @@ class RecordingUploadQueue {
 
   /// Removes a failed job from the list.
   Future<void> dismiss(String attemptId) async {
-    await _save([for (final j in await _load()) if (!(j.failed && j.attemptId == attemptId)) j]);
+    await _mutate((jobs) => [for (final j in jobs) if (!(j.failed && j.attemptId == attemptId)) j]);
     states.value = {...states.value}..remove(attemptId);
   }
 
@@ -368,14 +385,14 @@ class RecordingUploadQueue {
     }
   }
 
-  Future<void> _replace(UploadJob old, UploadJob next) async =>
-      _save([for (final j in await _load()) j.attemptId == old.attemptId && j.userId == old.userId ? next : j]);
+  Future<void> _replace(UploadJob old, UploadJob next) =>
+      _mutate((jobs) => [for (final j in jobs) j.attemptId == old.attemptId && j.userId == old.userId ? next : j]);
 
   Future<void> _finish(UploadJob job, {String? failedWith}) async {
     await _deleteFile(job.path);
     if (failedWith == null) {
       await _rememberSent(job);
-      await _save([for (final j in await _load()) if (!(j.attemptId == job.attemptId && j.userId == job.userId)) j]);
+      await _mutate((jobs) => [for (final j in jobs) if (!(j.attemptId == job.attemptId && j.userId == job.userId)) j]);
       _state(job.attemptId, const UploadState(UploadPhase.done));
     } else {
       await _replace(job, job.copy(failed: true, lastError: failedWith, dropFile: true));
@@ -398,11 +415,13 @@ class RecordingUploadQueue {
   /// Sign-out: a shared phone must not send one person's recordings later.
   static Future<void> clearStored() async {
     try {
-      for (final j in await _load()) {
-        await _deleteFile(j.path);
-      }
-      await (await SharedPreferences.getInstance()).remove(_key);
-      await (await SharedPreferences.getInstance()).remove(_sentKey);
+      await _serial(() async {
+        for (final j in await _load()) {
+          await _deleteFile(j.path);
+        }
+        await (await SharedPreferences.getInstance()).remove(_key);
+        await (await SharedPreferences.getInstance()).remove(_sentKey);
+      });
       active?.states.value = {};
       active?._timer?.cancel();
     } catch (_) {}

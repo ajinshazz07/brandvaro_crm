@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:auto_lead_pro/features/recordings/upload/attach_recording_sheet.dart';
 import 'package:auto_lead_pro/features/recordings/upload/phone_audio.dart';
 import 'package:auto_lead_pro/features/recordings/upload/upload_queue.dart';
@@ -54,6 +56,16 @@ class FakeFinder extends RecordingFinder {
   Future<String> copy(PhoneAudio a) async {
     copied.add(a.uri);
     return '/cache/${a.name}';
+  }
+}
+
+class AmrFinder extends FakeFinder {
+  final Directory dir;
+  AmrFinder(this.dir);
+  @override
+  Future<String> copy(PhoneAudio a) async {
+    final f = File('${dir.path}/${a.name}')..writeAsBytesSync([...'#!AMR\n'.codeUnits, ...List.filled(64, 0)]);
+    return f.path;
   }
 }
 
@@ -139,6 +151,46 @@ void main() {
     expect(queue.added, isEmpty);
     expect(await queue.pending(), isEmpty);
     expect(find.text('Skip'), findsNothing);
+  });
+
+  testWidgets('a recording over 25 MB: Upload explains the limit, nothing is copied or queued', (t) async {
+    finder.nearList = [
+      PhoneAudio(
+          uri: 'content://media/big', name: 'Call_big.m4a', relativePath: 'Recordings/Call/', sizeBytes: 26 * 1024 * 1024,
+          durationMs: 3600000, addedMs: tap.add(const Duration(minutes: 5)).millisecondsSinceEpoch)
+    ];
+    await open(t);
+    await t.tap(find.text('Upload'));
+    await t.pumpAndSettle();
+    expect(find.text('This recording is larger than 25 MB.'), findsOneWidget);
+    expect(finder.copied, isEmpty);
+    expect(queue.added, isEmpty);
+  });
+
+  testWidgets('an AMR recording with the real queue: the format message, the sheet stays open, nothing queued', (t) async {
+    final dir = Directory.systemTemp.createTempSync('amr');
+    final real = RecordingUploadQueue(_NoSend(), userId: () => 'u', token: () => 't', autoTimer: false);
+    final amr = AmrFinder(dir)..nearList = [clip('Call_a.amr')];
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showAttachRecording(context, call: saved(), finder: amr, queue: real),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      await t.tap(find.text('Upload'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pumpAndSettle();
+    expect(find.text(amrMessage), findsOneWidget);
+    expect(find.text('Upload'), findsOneWidget, reason: 'still open: staff can choose another');
+    expect(await t.runAsync(real.pending), isEmpty);
   });
 
   testWidgets('nothing found: Look again finds a recording that appeared later', (t) async {

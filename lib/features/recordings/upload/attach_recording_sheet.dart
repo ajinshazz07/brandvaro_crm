@@ -110,6 +110,7 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
   }
 
   Future<void> _upload(PhoneAudio a) async {
+    if (a.sizeBytes > maxRecordingBytes) return _fail('This recording is larger than 25 MB.');
     setState(() {
       _busy = true;
       _error = null;
