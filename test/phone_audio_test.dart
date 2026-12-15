@@ -131,6 +131,22 @@ void main() {
       expect(calls.last.arguments, {'uri': 'content://1'});
     });
 
+    test("around lists usable recordings from this call's Call tap to 2 hours after saving, newest first", () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c);
+        PhoneAudio a(String n, int min, {String path = 'Recordings/Call/'}) => audio(n, path: path, after: Duration(minutes: min));
+        Map<String, Object> m(PhoneAudio x) =>
+            {'uri': x.uri, 'name': x.name, 'relativePath': x.relativePath, 'sizeBytes': x.sizeBytes, 'durationMs': x.durationMs, 'addedMs': x.addedMs};
+        return [m(a('Call_1.m4a', 5)), m(a('Call_2.m4a', 30)), m(a('voice.m4a', 20, path: 'WhatsApp/Media/'))];
+      });
+      final found = await RecordingFinder(permission: () async => true).around(call);
+      expect(calls.single.arguments, {
+        'fromMs': tap.subtract(const Duration(seconds: 10)).millisecondsSinceEpoch,
+        'toMs': call.savedAt.add(const Duration(hours: 2)).millisecondsSinceEpoch,
+      });
+      expect(found.map((x) => x.name), ['Call_2.m4a', 'Call_1.m4a']);
+    });
+
     test('recent lists call recordings of the last day, newest first', () async {
       final f = RecordingFinder(permission: () async => true, now: () => tap.add(const Duration(hours: 1)));
       final list = await f.recent(const Duration(hours: 24));

@@ -108,7 +108,8 @@ After an answered call is saved, the app finds the phone's own call recording. T
 | 409 | the call already has a recording, or is older than 48 h: final |
 | 400 | refused: final, "The CRM cannot store this file. Use a recorder that saves M4A or MP3." |
 | 401 | sign in again |
-| 404, 503, no network | retry later, for up to 48 h |
+| 404, 503, no network | retry later, until 48 h after the call's result was saved |
+| 409 after a send that got no answer | counted as done (the earlier send most likely worked) |
 | OPTIONS answered by anything except 404 | the function exists: the app turns the upload offer on |
 
 ### 1.5 In-app calls (App call, built with APP_CALLS=true; added in update 2)

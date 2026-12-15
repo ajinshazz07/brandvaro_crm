@@ -439,5 +439,20 @@ void main() {
       expect(a1.startedAt, DateTime.utc(2026, 12, 15, 4, 30));
       expect(a1.savedAt, DateTime.utc(2026, 12, 15, 4, 36));
     });
-  });
+      test('a call saved without a Call tap looks back from the save, like the live sheet does', () async {
+      attempts = {
+        'a1': {'submitted': true, 'outcome': 'Interested', 'createdAt': '2026-12-15T04:35:59.400Z', 'submittedAt': '2026-12-15T04:36:00Z'},
+      };
+      final c = (await LeadRepository(FakeAuth()).attachableCalls(sampleLead(), now: now)).single;
+      expect(c.startedAt, c.savedAt, reason: 'created at save time: no tap, so search the 15 minutes before saving');
+    });
+
+    test('a very old open attempt never stretches the search back to earlier calls', () async {
+      attempts = {
+        'a1': {'submitted': true, 'outcome': 'Interested', 'createdAt': '2026-12-14T20:00:00Z', 'submittedAt': '2026-12-15T04:36:00Z'},
+      };
+      final c = (await LeadRepository(FakeAuth()).attachableCalls(sampleLead(), now: now)).single;
+      expect(c.startedAt, c.savedAt.subtract(const Duration(hours: 2)));
+    });
+});
 }

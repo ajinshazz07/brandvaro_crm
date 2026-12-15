@@ -90,7 +90,7 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
     });
     List<PhoneAudio> found;
     try {
-      found = _choosing ? await widget.finder.recent(const Duration(hours: 24)) : await widget.finder.near(widget.call);
+      found = _choosing ? await widget.finder.around(widget.call) : await widget.finder.near(widget.call);
     } on PlatformException catch (e) {
       found = const [];
       _error = e.message ?? 'The phone did not list its recordings.';
@@ -116,7 +116,8 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
     });
     try {
       final path = await widget.finder.copy(a);
-      await widget.queue.addUpload(widget.call.attemptId, path, durationSeconds: (a.durationMs / 1000).round());
+      await widget.queue.addUpload(widget.call.attemptId, path,
+          durationSeconds: (a.durationMs / 1000).round(), callSavedAt: widget.call.savedAt);
       if (mounted) Navigator.of(context).pop('Uploading the recording…');
     } on PlatformException catch (e) {
       _fail(e.message ?? 'The recording could not be read.');

@@ -25,6 +25,12 @@ class UploadJob {
   /// A finished failure kept only so the person can see it (no file, never sent again).
   final bool failed;
 
+  /// An earlier send got no answer, so it may have reached the CRM.
+  final bool maybeSent;
+
+  /// When the call's result was saved: the CRM accepts a recording for 48 h from then.
+  final DateTime? callSavedAt;
+
   const UploadJob({
     required this.userId,
     required this.attemptId,
@@ -38,9 +44,12 @@ class UploadJob {
     required this.nextAt,
     this.lastError,
     this.failed = false,
+    this.maybeSent = false,
+    this.callSavedAt,
   });
 
-  UploadJob copy({int? attempts, DateTime? nextAt, String? lastError, bool? failed, bool dropFile = false}) => UploadJob(
+  UploadJob copy({int? attempts, DateTime? nextAt, String? lastError, bool? failed, bool? maybeSent, bool dropFile = false}) =>
+      UploadJob(
         userId: userId,
         attemptId: attemptId,
         kind: kind,
@@ -53,6 +62,8 @@ class UploadJob {
         nextAt: nextAt ?? this.nextAt,
         lastError: lastError ?? this.lastError,
         failed: failed ?? this.failed,
+        maybeSent: maybeSent ?? this.maybeSent,
+        callSavedAt: callSavedAt,
       );
 
   Map<String, Object?> toJson() => {
@@ -68,6 +79,8 @@ class UploadJob {
         'nextAt': nextAt.millisecondsSinceEpoch,
         'lastError': lastError,
         'failed': failed,
+        'maybeSent': maybeSent,
+        'callSavedAt': callSavedAt?.millisecondsSinceEpoch,
       };
 
   factory UploadJob.fromJson(Map<String, dynamic> j) => UploadJob(
@@ -83,6 +96,8 @@ class UploadJob {
         nextAt: DateTime.fromMillisecondsSinceEpoch(j['nextAt'] as int),
         lastError: j['lastError'] as String?,
         failed: j['failed'] as bool? ?? false,
+        maybeSent: j['maybeSent'] as bool? ?? false,
+        callSavedAt: j['callSavedAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['callSavedAt'] as int),
       );
 }
 
@@ -224,7 +239,7 @@ class RecordingUploadQueue {
   void _state(String attemptId, UploadState s) => states.value = {...states.value, attemptId: s};
 
   /// Queues the phone's recording at [path] (a cached copy, deleted when done).
-  Future<void> addUpload(String attemptId, String path, {int? durationSeconds}) async {
+  Future<void> addUpload(String attemptId, String path, {int? durationSeconds, DateTime? callSavedAt}) async {
     final user = _userId();
     if (user == null) throw const AppException('Please sign in again.');
     final file = File(path);
@@ -250,6 +265,7 @@ class RecordingUploadQueue {
       sha256: hash,
       sizeBytes: size,
       durationSeconds: durationSeconds,
+      callSavedAt: callSavedAt,
       createdAt: _now(),
       nextAt: _now(),
     ));
@@ -313,7 +329,7 @@ class RecordingUploadQueue {
     for (final job in await _load()) {
       if (job.failed || job.userId != user) continue;
       final now = _now();
-      if (now.difference(job.createdAt) > uploadWindow) {
+      if (now.difference(job.callSavedAt ?? job.createdAt) > uploadWindow) {
         await _finish(job, failedWith: 'Upload gave up after 48 hours.');
         continue;
       }
@@ -329,8 +345,8 @@ class RecordingUploadQueue {
     switch (status) {
       case 200 || 201:
         await _finish(job);
-      case 409 when job.attempts > 0:
-        // An earlier send most likely worked and only its answer was lost.
+      case 409 when job.maybeSent:
+        // An earlier send got no answer: it most likely worked.
         await _finish(job);
       case 409:
         await _finish(job, failedWith: alreadyHasRecording);
@@ -347,7 +363,7 @@ class RecordingUploadQueue {
         await _finish(job, failedWith: 'This recording is larger than 25 MB.');
       default: // 0, 404 (call not saved yet), 429, 5xx
         final tries = job.attempts + 1;
-        await _replace(job, job.copy(attempts: tries, nextAt: _now().add(retryWait(tries))));
+        await _replace(job, job.copy(attempts: tries, nextAt: _now().add(retryWait(tries)), maybeSent: job.maybeSent || status == 0));
         _state(job.attemptId, const UploadState(UploadPhase.queued, 'Will try again shortly.'));
     }
   }

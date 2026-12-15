@@ -458,13 +458,23 @@ class LeadRepository {
         leadId: lead.id,
         phone: lead.phone ?? '',
         outcome: outcome,
-        startedAt: DateTime.tryParse('${r['created_at']}') ?? saved,
+        startedAt: _tapTime(DateTime.tryParse('${r['created_at']}'), saved),
         savedAt: saved,
       );
       if (call.answered) out.add(call);
     }
     out.sort((a, b) => b.savedAt.compareTo(a.savedAt));
     return out;
+  }
+
+  /// The Call tap of a saved attempt, from its server times. An attempt
+  /// created at save time had no tap: same as the save (the search then looks
+  /// back 15 minutes, as the live sheet does). An old open attempt never
+  /// reaches back more than 2 hours (the app keeps an open attempt 2 h).
+  static DateTime _tapTime(DateTime? created, DateTime saved) {
+    if (created == null || saved.difference(created) < const Duration(minutes: 1)) return saved;
+    final earliest = saved.subtract(const Duration(hours: 2));
+    return created.isBefore(earliest) ? earliest : created;
   }
 
   /// Saves a call outcome in the same order as the web app.

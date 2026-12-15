@@ -64,6 +64,15 @@ void main() {
     expect(find.textContaining('Interested'), findsNothing);
   });
 
+  testWidgets('an upload started elsewhere (the sheet after saving) removes the call at once', (t) async {
+    await show(t);
+    expect(find.text('Add recording'), findsNWidgets(2));
+    queue.done = {'a1'};
+    queue.states.value = {'a1': const UploadState(UploadPhase.queued)};
+    await t.pumpAndSettle();
+    expect(find.text('Add recording'), findsOneWidget);
+  });
+
   testWidgets('nothing to attach: the card is hidden', (t) async {
     server = [];
     await show(t);

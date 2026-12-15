@@ -29,8 +29,17 @@
 | 409 always final on the first try | `retry: true` is retried | Your contract says "result not saved yet" |
 | Message "M4A, MP3, OGG or WAV" | "M4A or MP3" | Your later workflow note lists only those two (question 2) |
 
+## Fixes from the final code review
+- **"Add recording later" searches the right time.**
+  - A call saved without a Call tap looks back 15 minutes from the save, as the sheet after saving does.
+  - An old open attempt never stretches the search back more than 2 hours.
+- **"Choose another" lists only this call's recordings,** from its Call tap to 2 hours after saving, not everything from the last 24 hours.
+- **A final 409 is never counted as uploaded.** Only a 409 after a send that got no answer counts as done.
+- **The 48 hours count from the call's save,** as the CRM does, not from queueing.
+- **The "Calls without a recording" card updates as soon as an upload starts.**
+
 ## Tests
-Flutter: 1376 tests pass and `flutter analyze` is clean. New tests cover:
+Flutter: 1383 tests pass and `flutter analyze` is clean. New tests cover:
 - labels and refused formats;
 - only three fields sent;
 - skip sends nothing, and old stored skips are dropped;

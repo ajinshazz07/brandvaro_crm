@@ -52,7 +52,7 @@ Debug logging of API calls exists only in debug builds.
 - Release builds are made **without** `APP_CALLS` until customers have a way to join and the call server runs.
 - Release builds also leave out App call's permissions (microphone, audio settings, Bluetooth, foreground service):
   `android/app/src/release/AndroidManifest.xml` removes them. Check with
-  `aapt2 dump permissions build/app/outputs/flutter-apk/app-release.apk`: only `INTERNET`, `ACCESS_NETWORK_STATE`
-  and the audio-file permissions remain. **When App call ships, delete that file's entries**, or the call has no microphone.
+  `aapt2 dump permissions build/app/outputs/flutter-apk/app-release.apk`: only `INTERNET`, `ACCESS_NETWORK_STATE`,
+  the audio-file permissions and Android's internal `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` remain. **When App call ships, delete that file's entries**, or the call has no microphone.
 - Never build a release with `CALL_PILOT=true`. The app ignores it in release builds anyway.
 - When App call ships, Play Console data safety must add **Audio: voice or sound recordings** (the microphone during app calls; recorded by the call server and kept in the CRM).

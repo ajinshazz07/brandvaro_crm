@@ -184,8 +184,9 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
                   if (d.headTc != null) _headTcCard(d.lead, d.headTc!),
                   const SizedBox(height: 12),
                   _actions(d),
-                  // A new saved call adds a timeline row: reload the card with it.
-                  AttachableCallsCard(key: ValueKey(d.timeline.length), load: () => _repo.attachableCalls(d.lead)),
+                  // A new saved call raises the lead's call count: reload the card with it.
+                  AttachableCallsCard(
+                      key: ValueKey('${d.lead.callAttempts}|${d.timeline.length}'), load: () => _repo.attachableCalls(d.lead)),
                   const SizedBox(height: 16),
                   Text('Timeline', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 4),

@@ -296,6 +296,36 @@ void main() {
     });
   }
 
+  test('409 after a send that got no answer: the earlier send most likely worked', () async {
+    up.answers.addAll([0, 409]);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a'));
+    await q.idle;
+    await q.process(force: true);
+    expect(q.states.value['att1']!.phase, UploadPhase.done);
+  });
+
+  test('409 after a refusal-to-retry (503) is final: never counted as uploaded', () async {
+    up.answers.addAll([503, 409]);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a'));
+    await q.idle;
+    await q.process(force: true);
+    expect(q.states.value['att1']!.phase, UploadPhase.failed);
+    expect(await q.handled(), {'att1'}, reason: 'the CRM said the call already has one (or is too old)');
+  });
+
+  test("the 48 hours count from the call's save, not from queueing", () async {
+    up.answers.add(503);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a'), callSavedAt: clock.subtract(const Duration(hours: 47)));
+    await q.idle;
+    clock = clock.add(const Duration(hours: 2));
+    await q.process(force: true);
+    expect(q.states.value['att1']!.message, 'Upload gave up after 48 hours.');
+    expect(up.sent, hasLength(1));
+  });
+
   test('gives up after 48 hours', () async {
     up.answers.addAll([503, 503]);
     final q = make();

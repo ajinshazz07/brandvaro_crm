@@ -147,7 +147,16 @@ class RecordingFinder {
   /// Recordings that may be this call, most likely first.
   Future<List<PhoneAudio>> near(SavedCall call) async => rankCandidates(await _find(searchFrom(call), searchTo(call)), call);
 
-  /// The manual "Choose another" list: call recordings of the last [back], newest first.
+  /// The manual "Choose another" list for [call]: usable call recordings
+  /// from its Call tap to 2 hours after saving, newest first. Never files
+  /// from before the call (they belong to earlier calls).
+  Future<List<PhoneAudio>> around(SavedCall call) async {
+    final list = [for (final a in await _find(searchFrom(call), call.savedAt.add(const Duration(hours: 2)))) if (_usable(a)) a];
+    list.sort((a, b) => b.addedMs.compareTo(a.addedMs));
+    return list;
+  }
+
+  /// Call recordings of the last [back], newest first (Check this phone).
   Future<List<PhoneAudio>> recent(Duration back) async {
     final now = _now();
     final list = [for (final a in await _find(now.subtract(back), now.add(const Duration(minutes: 1)))) if (_usable(a)) a];

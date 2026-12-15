@@ -37,6 +37,13 @@ class FakeFinder extends RecordingFinder {
   @override
   Future<List<PhoneAudio>> near(SavedCall call) async => await ensurePermission() ? nearList : const [];
 
+  SavedCall? aroundCall;
+  @override
+  Future<List<PhoneAudio>> around(SavedCall call) async {
+    aroundCall = call;
+    return await ensurePermission() ? recentList : const [];
+  }
+
   @override
   Future<List<PhoneAudio>> recent(Duration back) async {
     askedBack = back;
@@ -59,7 +66,7 @@ class FakeQueue extends RecordingUploadQueue {
   final added = <String>[];
   FakeQueue() : super(_NoSend(), userId: () => 'u', token: () => 't', autoTimer: false);
   @override
-  Future<void> addUpload(String attemptId, String path, {int? durationSeconds}) async =>
+  Future<void> addUpload(String attemptId, String path, {int? durationSeconds, DateTime? callSavedAt}) async =>
       added.add('upload $attemptId $path $durationSeconds');
 }
 
@@ -111,13 +118,14 @@ void main() {
     expect(find.text('Uploading the recording…'), findsOneWidget);
   });
 
-  testWidgets('Choose another lists the last 24 hours and uploads the one picked', (t) async {
+  testWidgets("Choose another lists this call's recordings (not the last 24 hours) and uploads the one picked", (t) async {
     finder.nearList = [clip('Call_a.m4a')];
     finder.recentList = [clip('Call_b.m4a', minutes: -60), clip('Call_c.m4a', minutes: -120)];
     await open(t);
     await t.tap(find.text('Choose another'));
     await t.pumpAndSettle();
-    expect(finder.askedBack, const Duration(hours: 24));
+    expect(finder.aroundCall?.attemptId, 'att1');
+    expect(finder.askedBack, isNull);
     await t.tap(find.text('Call_c.m4a'));
     await t.pumpAndSettle();
     expect(queue.added, ['upload att1 /cache/Call_c.m4a 252']);

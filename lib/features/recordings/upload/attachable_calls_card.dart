@@ -33,7 +33,15 @@ class _AttachableCallsCardState extends State<AttachableCallsCard> {
     } on ProviderNotFoundException {
       return;
     }
+    // An upload queued anywhere (e.g. the sheet after saving) updates the list.
+    _uploads!.queue.states.addListener(_refresh);
     _refresh();
+  }
+
+  @override
+  void dispose() {
+    _uploads?.queue.states.removeListener(_refresh);
+    super.dispose();
   }
 
   Future<void> _refresh() async {
