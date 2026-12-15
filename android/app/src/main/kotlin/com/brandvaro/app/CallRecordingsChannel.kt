@@ -49,6 +49,12 @@ class CallRecordingsChannel(private val activity: Activity, messenger: BinaryMes
                 result.success(null)
                 return@setMethodCallHandler
             }
+            if (call.method == "phoneInfo") {
+                // The default Phone app decides where (and whether) call recordings are readable.
+                val telecom = activity.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+                result.success(mapOf("dialer" to (telecom?.defaultDialerPackage ?: ""), "maker" to Build.MANUFACTURER))
+                return@setMethodCallHandler
+            }
             if (call.method == "requestPermission") {
                 val permission = permissionFor(call.argument<String>("kind"))
                 when {

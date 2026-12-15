@@ -155,6 +155,29 @@ class RecordingFinder {
     return list;
   }
 
+  /// The phone's default Phone app (package name), or '' when unknown.
+  Future<String> dialer() async {
+    try {
+      final info = await channel.invokeMapMethod<String, dynamic>('phoneInfo');
+      return '${info?['dialer'] ?? ''}';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// The CRM audio type of [a] from its first bytes (null: can't be stored).
+  /// Reads a cached copy and deletes it again.
+  Future<String?> typeOf(PhoneAudio a) async {
+    final path = await copy(a);
+    try {
+      return await fileAudioType(path);
+    } finally {
+      try {
+        await File(path).delete();
+      } catch (_) {}
+    }
+  }
+
   /// Copies the file into the app's cache (the upload reads it from there).
   Future<String> copy(PhoneAudio a) async {
     final path = await channel.invokeMethod<String>('copyToCache', {'uri': a.uri});

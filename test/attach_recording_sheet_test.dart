@@ -22,7 +22,11 @@ class FakeFinder extends RecordingFinder {
   bool allow = true;
   final copied = <String>[];
   Duration? askedBack;
+  String phoneDialer = 'com.samsung.android.dialer';
   FakeFinder() : super(permission: () async => true);
+
+  @override
+  Future<String> dialer() async => phoneDialer;
 
   @override
   Future<bool> ensurePermission() async {
@@ -127,6 +131,16 @@ void main() {
     expect(queue.added, isEmpty);
     expect(await queue.pending(), isEmpty);
     expect(find.text('Skip'), findsNothing);
+  });
+
+  testWidgets('nothing found on a Google Phone app phone: says it cannot be attached from this phone', (t) async {
+    finder.phoneDialer = 'com.google.android.dialer';
+    await open(t);
+    expect(
+        find.text("This phone uses the Google Phone app, which keeps call recordings private. "
+            "They can't be attached from this phone. Ask your manager about a work phone."),
+        findsOneWidget);
+    expect(find.text('No call recording found on this phone. Is call recording turned on in your Phone app?'), findsNothing);
   });
 
   testWidgets('nothing found: explains, and offers Choose another and Skip', (t) async {

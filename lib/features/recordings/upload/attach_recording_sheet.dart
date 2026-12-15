@@ -8,6 +8,7 @@ import '../../../core/widgets.dart';
 import '../../../models/call_recording.dart';
 import '../../../models/saved_call.dart';
 import 'phone_audio.dart';
+import 'phone_check.dart';
 import 'upload_queue.dart';
 
 /// Placeholder wording: the owner still has to approve it.
@@ -74,6 +75,7 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
   bool _loading = true, _busy = false, _choosing = false;
   List<PhoneAudio> _found = const [];
   String? _error;
+  bool _googleDialer = false;
 
   @override
   void initState() {
@@ -93,8 +95,10 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
       found = const [];
       _error = e.message ?? 'The phone did not list its recordings.';
     }
+    final google = found.isEmpty && !_choosing && await widget.finder.dialer() == googleDialerPackage;
     if (!mounted) return;
     setState(() {
+      _googleDialer = google;
       _found = found;
       _loading = false;
     });
@@ -192,6 +196,8 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
                 title: Text(best.name),
                 subtitle: Text(_describe(best)),
               )
+            else if (_googleDialer)
+              const Text(googleDialerMessage)
             else
               const Text('No call recording found on this phone. Is call recording turned on in your Phone app?'),
             if (_error != null) ...[
