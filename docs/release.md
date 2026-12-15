@@ -56,3 +56,10 @@ Debug logging of API calls exists only in debug builds.
   the audio-file permissions and Android's internal `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` remain. **When App call ships, delete that file's entries**, or the call has no microphone.
 - Never build a release with `CALL_PILOT=true`. The app ignores it in release builds anyway.
 - When App call ships, Play Console data safety must add **Audio: voice or sound recordings** (the microphone during app calls; recorded by the call server and kept in the CRM).
+
+## App version check
+- On every start, the app asks the CRM's `app-config` function for the minimum and latest version (see `docs/lovable/APP-CONFIG-REQUEST.md`).
+- **For each release:**
+  1. Raise `version:` in `pubspec.yaml`, e.g. `1.0.1+2`. Only `1.0.1` is compared.
+  2. Then, in the CRM's function settings, raise `MOBILE_ANDROID_LATEST_VERSION`. Raise `MOBILE_ANDROID_MIN_VERSION` only to force everyone onto the new version.
+- **Never raise the minimum above a version that isn't installable yet.** Everyone on older versions would be blocked with nothing to update to.

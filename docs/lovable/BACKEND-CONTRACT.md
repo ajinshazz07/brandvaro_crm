@@ -127,6 +127,10 @@ After an answered call is saved, the app finds the phone's own call recording. T
 
 ---
 
+### 1.6 App version check (added 15 Dec 2026)
+- `GET /functions/v1/app-config`, public (`verify_jwt = false`), answering `{android: {min_version, latest_version, update_url, message}, ios}`. Full request: `APP-CONFIG-REQUEST.md`.
+- Until it exists, the app gets a 404 and does nothing.
+
 ## 2. What we need from Lovable (please answer in your plan PDF)
 
 1. **A function named `upload-call-recording` already exists** on the server.

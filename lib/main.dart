@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'core/api.dart';
+import 'core/app_version/version_gate.dart';
 import 'core/config/supabase_config.dart';
 import 'core/deep_links.dart';
 import 'core/i18n/app_language.dart';
@@ -43,8 +45,11 @@ Future<void> main() async {
 }
 
 /// Everything the app needs, in one tree. Tests start the app through this.
-Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links}) => MultiRepositoryProvider(
+Widget buildApp(AuthRepository auth, ThemeController theme, {DeepLinks? links, VersionCheck? versionCheck}) =>
+    MultiRepositoryProvider(
       providers: [
+        RepositoryProvider.value(
+            value: versionCheck ?? VersionCheck(baseUrl: SupabaseConfig.url, apiKey: SupabaseConfig.publishableKey)),
         RepositoryProvider.value(value: links ?? DeepLinks.none()),
         RepositoryProvider.value(value: auth),
         RepositoryProvider(create: (_) => LeadRepository(auth)),
@@ -129,6 +134,12 @@ class App extends StatelessWidget {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         title: 'Brandvaro',
         debugShowCheckedModeBanner: false,
+        // Above everything (sign-in too): an app older than the CRM's minimum is blocked.
+        builder: (context, child) => VersionGate(
+          check: context.read<VersionCheck>().check,
+          open: (url) => launchUrl(url, mode: LaunchMode.externalApplication),
+          child: child ?? const SizedBox.shrink(),
+        ),
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         home: BlocBuilder<SessionCubit, SessionState>(

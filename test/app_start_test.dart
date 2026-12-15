@@ -1,3 +1,4 @@
+import 'package:auto_lead_pro/core/app_version/version_gate.dart';
 import 'package:auto_lead_pro/core/theme/theme_controller.dart';
 import 'package:auto_lead_pro/features/auth/login_page.dart';
 import 'package:auto_lead_pro/main.dart';
@@ -39,6 +40,22 @@ void main() {
       expect(find.byType(LoginPage), findsOneWidget);
     });
   }
+
+  testWidgets('an app older than the CRM minimum is blocked before sign-in', (t) async {
+    final check = VersionCheck(
+      baseUrl: 'https://crm.test',
+      apiKey: 'anon',
+      platform: TargetPlatform.android,
+      currentVersion: () async => '1.0.0',
+      client: MockClient((_) async => http.Response('{"android":{"min_version":"1.1.0","latest_version":"1.1.0"}}', 200)),
+    );
+    await t.pumpWidget(buildApp(AuthRepository(), ThemeController(ThemeMode.light), versionCheck: check));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Update required'), findsOneWidget);
+    expect(find.byType(LoginPage), findsNothing);
+  });
 
   testWidgets('a theme change applies at once', (t) async {
     final theme = ThemeController(ThemeMode.light);
