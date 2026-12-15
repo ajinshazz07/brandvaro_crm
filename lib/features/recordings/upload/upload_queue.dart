@@ -148,6 +148,11 @@ const uploadWindow = Duration(hours: 48);
 /// Only the signed-in person's jobs are sent; sign-out deletes everything.
 class RecordingUploadQueue {
   static const _key = 'recording_uploads';
+
+  /// Files this phone uploaded: {userId, sha256, attemptId, at}. The CRM keys
+  /// recordings by call only, so the app stops one file going to two calls.
+  static const _sentKey = 'recording_uploads_sent';
+  static const _remember = Duration(days: 7);
   static RecordingUploadQueue? active;
 
   final RecordingUploader _uploader;
@@ -216,6 +221,10 @@ class RecordingUploadQueue {
       throw const AppException(amrMessage);
     }
     final hash = (await sha256.bind(file.openRead()).first).toString();
+    if (await _usedElsewhere(user, hash, attemptId)) {
+      await _deleteFile(path);
+      throw const AppException('This recording is already attached to another call.');
+    }
     await _add(UploadJob(
       userId: user,
       attemptId: attemptId,
@@ -227,6 +236,36 @@ class RecordingUploadQueue {
       createdAt: _now(),
       nextAt: _now(),
     ));
+  }
+
+  static Future<List<Map<String, dynamic>>> _loadSent() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_sentKey);
+    if (raw == null) return [];
+    try {
+      return [for (final e in jsonDecode(raw) as List) Map<String, dynamic>.from(e as Map)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Whether [user] already uploaded (or is uploading) this file for another call.
+  Future<bool> _usedElsewhere(String user, String hash, String attemptId) async {
+    final since = _now().subtract(_remember).millisecondsSinceEpoch;
+    for (final e in await _loadSent()) {
+      if (e['userId'] == user && e['sha256'] == hash && e['attemptId'] != attemptId && (e['at'] as int) >= since) return true;
+    }
+    for (final j in await _load()) {
+      if (!j.failed && j.userId == user && j.sha256 == hash && j.attemptId != attemptId) return true;
+    }
+    return false;
+  }
+
+  Future<void> _rememberSent(UploadJob job) async {
+    if (job.sha256 == null) return;
+    final since = _now().subtract(_remember).millisecondsSinceEpoch;
+    final kept = [for (final e in await _loadSent()) if ((e['at'] as int) >= since) e];
+    kept.add({'userId': job.userId, 'sha256': job.sha256, 'attemptId': job.attemptId, 'at': _now().millisecondsSinceEpoch});
+    await (await SharedPreferences.getInstance()).setString(_sentKey, jsonEncode(kept));
   }
 
   Future<void> _add(UploadJob job) async {
@@ -302,6 +341,7 @@ class RecordingUploadQueue {
   Future<void> _finish(UploadJob job, {String? failedWith}) async {
     await _deleteFile(job.path);
     if (failedWith == null) {
+      await _rememberSent(job);
       await _save([for (final j in await _load()) if (!(j.attemptId == job.attemptId && j.userId == job.userId)) j]);
       _state(job.attemptId, const UploadState(UploadPhase.done));
     } else {
@@ -329,6 +369,7 @@ class RecordingUploadQueue {
         await _deleteFile(j.path);
       }
       await (await SharedPreferences.getInstance()).remove(_key);
+      await (await SharedPreferences.getInstance()).remove(_sentKey);
       active?.states.value = {};
       active?._timer?.cancel();
     } catch (_) {}

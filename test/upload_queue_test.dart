@@ -70,6 +70,69 @@ void main() {
     expect(await make().pending(), isEmpty);
   });
 
+  group('one recording for one call', () {
+    const msg = 'This recording is already attached to another call.';
+    Future<String> same(String name) async {
+      final f = File('${dir.path}/$name');
+      await f.writeAsBytes([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits, ...List.filled(100, 5)]);
+      return f.path;
+    }
+
+    test('the same file for a second call is refused, even after an app restart', () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      final restarted = make();
+      final second = await same('b.m4a');
+      await expectLater(restarted.addUpload('att2', second), throwsA(isA<AppException>().having((e) => e.message, 'm', msg)));
+      expect(File(second).existsSync(), isFalse, reason: 'the cache copy is deleted');
+      expect(up.sent.map((j) => j.attemptId), ['att1']);
+    });
+
+    test('the same file still waiting in the queue for another call is refused', () async {
+      up.answers.add(0); // offline: att1 stays queued
+      final q = make();
+      await q.addUpload('att1', await same('a.m4a'));
+      await q.idle;
+      await expectLater(q.addUpload('att2', await same('b.m4a')), throwsA(isA<AppException>().having((e) => e.message, 'm', msg)));
+    });
+
+    test('the same file for the same call again is allowed', () async {
+      final q = make();
+      await q.addUpload('att1', await same('a.m4a'));
+      await q.idle;
+      await q.addUpload('att1', await same('b.m4a'));
+      await q.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att1']);
+    });
+
+    test("another person's uploads don't count", () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      user = 'u2';
+      await make().addUpload('att2', await same('b.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att2']);
+    });
+
+    test('a file uploaded more than 7 days ago is forgotten', () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      clock = clock.add(const Duration(days: 8));
+      await make().addUpload('att2', await same('b.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att2']);
+    });
+
+    test('sign-out forgets the uploaded files too', () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      await RecordingUploadQueue.clearStored();
+      await make().addUpload('att2', await same('b.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att2']);
+    });
+  });
+
   test('skip jobs stored by an earlier version are dropped (the CRM has no skip)', () async {
     SharedPreferences.setMockInitialValues({
       'recording_uploads':

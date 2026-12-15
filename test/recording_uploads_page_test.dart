@@ -35,7 +35,7 @@ void main() {
   var files = 0;
   Future<String> file() async {
     final f = File('${dir.path}/a${files++}.m4a');
-    await f.writeAsBytes([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits, ...List.filled(32, 0)]);
+    await f.writeAsBytes([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits, ...List.filled(32, files)]); // different calls, different files
     return f.path;
   }
 
