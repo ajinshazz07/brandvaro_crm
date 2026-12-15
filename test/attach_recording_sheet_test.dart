@@ -57,8 +57,6 @@ class FakeQueue extends RecordingUploadQueue {
   @override
   Future<void> addUpload(String attemptId, String path, {int? durationSeconds}) async =>
       added.add('upload $attemptId $path $durationSeconds');
-  @override
-  Future<void> addSkip(String attemptId) async => added.add('skip $attemptId');
 }
 
 void main() {
@@ -121,12 +119,13 @@ void main() {
     expect(queue.added, ['upload att1 /cache/Call_c.m4a 252']);
   });
 
-  testWidgets('Skip queues a skip and closes', (t) async {
+  testWidgets('Skip sends nothing and closes (the call shows Missing by itself)', (t) async {
     finder.nearList = [clip('Call_a.m4a')];
     await open(t);
     await t.tap(find.text('Skip'));
     await t.pumpAndSettle();
-    expect(queue.added, ['skip att1']);
+    expect(queue.added, isEmpty);
+    expect(await queue.pending(), isEmpty);
     expect(find.text('Skip'), findsNothing);
   });
 
@@ -150,7 +149,8 @@ void main() {
     finder.allow = false;
     await t.tap(find.text('Skip'));
     await t.pumpAndSettle();
-    expect(queue.added, ['skip att1']);
+    expect(queue.added, isEmpty);
+    expect(find.text('Skip'), findsNothing);
   });
 
   group('shouldOfferAttach', () {

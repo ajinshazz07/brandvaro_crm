@@ -32,9 +32,10 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
+  var files = 0;
   Future<String> file() async {
-    final f = File('${dir.path}/a.m4a');
-    await f.writeAsBytes([1, 2, 3]);
+    final f = File('${dir.path}/a${files++}.m4a');
+    await f.writeAsBytes([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits, ...List.filled(32, 0)]);
     return f.path;
   }
 
@@ -54,7 +55,7 @@ void main() {
       up.answers.addAll([0, 403]);
       await queue.addUpload('att1', await file());
       await queue.idle;
-      await queue.addSkip('att2');
+      await queue.addUpload('att2', await file());
       await queue.idle;
     });
     await t.runAsync(() async => t.pumpWidget(host(const RecordingUploadsTile())));

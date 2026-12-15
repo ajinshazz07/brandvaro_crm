@@ -40,9 +40,9 @@ void main() {
       expect(rankCandidates([audio('recording.m4a', path: 'Download/')], call), isEmpty);
     });
 
-    test('drops clips under 3 seconds, files over 50 MB and recordings from before the Call tap', () {
+    test('drops clips under 3 seconds, files over 25 MB and recordings from before the Call tap', () {
       expect(rankCandidates([audio('Call_short.m4a', seconds: 2)], call), isEmpty);
-      expect(rankCandidates([audio('Call_big.m4a', size: 60 * 1024 * 1024)], call), isEmpty);
+      expect(rankCandidates([audio('Call_big.m4a', size: 25 * 1024 * 1024 + 1)], call), isEmpty);
       expect(rankCandidates([audio('Call_previous.m4a', after: const Duration(minutes: -10))], call), isEmpty);
     });
 
@@ -136,6 +136,25 @@ void main() {
       final list = await f.recent(const Duration(hours: 24));
       expect(calls.single.arguments['fromMs'], tap.add(const Duration(hours: 1)).subtract(const Duration(hours: 24)).millisecondsSinceEpoch);
       expect(list, hasLength(1));
+    });
+  });
+
+  group('audioContentType', () {
+    List<int> head(List<int> start) => [...start, ...List.filled(16, 0)];
+    test('labels the formats the CRM stores by their first bytes', () {
+      expect(audioContentType(head([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits]), 'a.m4a'), 'audio/mp4');
+      expect(audioContentType(head('OggS'.codeUnits), 'a.ogg'), 'audio/ogg');
+      expect(audioContentType(head('RIFF'.codeUnits), 'a.wav'), 'audio/wav');
+      expect(audioContentType(head('ID3'.codeUnits), 'a.mp3'), 'audio/mpeg');
+      expect(audioContentType(head([0xff, 0xfb]), 'a.mp3'), 'audio/mpeg');
+      expect(audioContentType(head([0xff, 0xf1]), 'a.aac'), 'audio/aac');
+      expect(audioContentType(head([0x1a, 0x45, 0xdf, 0xa3]), 'a.webm'), 'audio/webm');
+    });
+    test('AMR, 3GP, other files and short files have no type', () {
+      expect(audioContentType(head('#!AMR\n'.codeUnits), 'a.amr'), isNull);
+      expect(audioContentType(head([0, 0, 0, 0x18, ...'ftyp3gp4'.codeUnits]), 'a.3gp'), isNull);
+      expect(audioContentType(head([7, 7, 7, 7]), 'a.m4a'), isNull);
+      expect(audioContentType([0xff, 0xfb], 'a.mp3'), isNull);
     });
   });
 }

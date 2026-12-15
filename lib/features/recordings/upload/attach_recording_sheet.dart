@@ -121,15 +121,9 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
     }
   }
 
-  Future<void> _skip() async {
-    setState(() => _busy = true);
-    try {
-      await widget.queue.addSkip(widget.call.attemptId);
-      if (mounted) Navigator.of(context).pop('Saved without a recording.');
-    } on AppException catch (e) {
-      _fail(e.message);
-    }
-  }
+  /// The CRM has no "skip": a saved answered call with no recording shows
+  /// as Missing by itself, so nothing is sent.
+  void _skip() => Navigator.of(context).pop('Saved without a recording.');
 
   void _fail(String message) {
     if (mounted) {

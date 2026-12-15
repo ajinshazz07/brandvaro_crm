@@ -41,12 +41,12 @@ Debug logging of API calls exists only in debug builds.
 4. Start with **Internal testing** (up to 100 testers by email).
 
 ## Before releasing call recordings
-1. The web owner has deployed `upload-call-recording` (see `server/upload-call-recording/README.md`).
-   Until then the app never offers an upload (it checks for the function).
+1. The CRM's own `upload-call-recording` is live (confirmed by Lovable, Update 02). The app has no server code to deploy.
 2. The owner has approved the consent text (`recordingConsentText` in
    `lib/features/recordings/upload/attach_recording_sheet.dart`) and the retention period.
 3. The live checks in `docs/plans/2026-12-14-call-recordings.md` (Task 8) and
-   `docs/plans/2026-12-14-phone-recording-upload.md` (Task 7) are done.
+   `docs/plans/2026-12-14-phone-recording-upload.md` (Task 7), and Task 7 of
+   `docs/plans/2026-12-15-sim-call-recordings.md`, are done.
 
 ## In-app calls (App call)
 - Release builds are made **without** `APP_CALLS` until customers have a way to join and the call server runs.

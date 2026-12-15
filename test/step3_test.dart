@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:auto_lead_pro/core/api.dart';
 import 'package:auto_lead_pro/core/theme/app_theme.dart';
@@ -306,7 +307,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final queue = RecordingUploadQueue(_Offline(), userId: () => 'u', token: () => 't', autoTimer: false);
     await t.runAsync(() async {
-      await queue.addSkip('att1');
+      final f = File('${Directory.systemTemp.createTempSync('rec').path}/a.m4a')
+        ..writeAsBytesSync([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits, ...List.filled(32, 0)]);
+      await queue.addUpload('att1', f.path);
       await queue.idle;
     });
     final r = FakeSettings();
