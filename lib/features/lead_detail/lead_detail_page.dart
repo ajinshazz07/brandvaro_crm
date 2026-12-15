@@ -13,6 +13,7 @@ import '../../models/lead.dart';
 import '../../repositories/lead_repository.dart';
 import '../leads/lead_list_page.dart';
 import '../call/call_line.dart';
+import '../recordings/upload/attachable_calls_card.dart';
 import 'call_flow.dart';
 import 'lead_share.dart';
 import 'sheets.dart';
@@ -183,6 +184,8 @@ class _LeadDetailViewState extends State<_LeadDetailView> with WidgetsBindingObs
                   if (d.headTc != null) _headTcCard(d.lead, d.headTc!),
                   const SizedBox(height: 12),
                   _actions(d),
+                  // A new saved call adds a timeline row: reload the card with it.
+                  AttachableCallsCard(key: ValueKey(d.timeline.length), load: () => _repo.attachableCalls(d.lead)),
                   const SizedBox(height: 16),
                   Text('Timeline', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 4),

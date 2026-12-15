@@ -133,6 +133,30 @@ void main() {
     });
   });
 
+  test('handled calls: waiting, uploaded, or the CRM says it already has one; not other refusals or other people', () async {
+    final q = make();
+    up.answers.addAll([0, 201, 409, 400]);
+    await q.addUpload('waiting', await file('w.m4a', 1001));
+    await q.idle;
+    await q.addUpload('uploaded', await file('u.m4a', 1002));
+    await q.idle;
+    await q.addUpload('has-one', await file('h.m4a', 1003));
+    await q.idle;
+    await q.addUpload('refused', await file('r.m4a', 1004));
+    await q.idle;
+    expect(await q.handled(), {'waiting', 'uploaded', 'has-one'});
+    user = 'u2';
+    expect(await make().handled(), isEmpty);
+  });
+
+  test('409: the message says the call already has a recording', () async {
+    up.answers.add(409);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a'));
+    await q.idle;
+    expect((await q.failed()).single.lastError, 'This call already has a recording.');
+  });
+
   test('skip jobs stored by an earlier version are dropped (the CRM has no skip)', () async {
     SharedPreferences.setMockInitialValues({
       'recording_uploads':
@@ -206,7 +230,7 @@ void main() {
     final path = await file('a.m4a');
     await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
     expect(q.states.value['att1']!.phase, UploadPhase.failed);
-    expect(q.states.value['att1']!.message, 'This call already has a recording, or this file is attached to another call.');
+    expect(q.states.value['att1']!.message, 'This call already has a recording.');
     expect(File(path).existsSync(), isFalse);
     expect(await make().pending(), isEmpty, reason: 'never sent again');
   });

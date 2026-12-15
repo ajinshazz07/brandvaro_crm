@@ -211,6 +211,8 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
               runSpacing: 8,
               children: [
                 TextButton(onPressed: _busy ? null : _skip, child: const Text('Skip')),
+                if (!_loading && !denied && (_found.isEmpty || _error != null))
+                  OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Look again')),
                 if (!_choosing && !denied && !_loading)
                   OutlinedButton(onPressed: _busy ? null : _chooseAnother, child: const Text('Choose another')),
                 if (best != null && !denied)

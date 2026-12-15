@@ -133,6 +133,17 @@ void main() {
     expect(find.text('Skip'), findsNothing);
   });
 
+  testWidgets('nothing found: Look again finds a recording that appeared later', (t) async {
+    await open(t);
+    expect(find.text('Upload'), findsNothing);
+    finder.nearList = [clip('Call_late.m4a')];
+    await t.tap(find.text('Look again'));
+    await t.pumpAndSettle();
+    expect(find.text('Call_late.m4a'), findsOneWidget);
+    expect(find.text('Upload'), findsOneWidget);
+    expect(find.text('Look again'), findsNothing);
+  });
+
   testWidgets('nothing found on a Google Phone app phone: says it cannot be attached from this phone', (t) async {
     finder.phoneDialer = 'com.google.android.dialer';
     await open(t);

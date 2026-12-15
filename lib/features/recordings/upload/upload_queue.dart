@@ -138,6 +138,9 @@ bool _asksRetry(String body) {
   }
 }
 
+/// The CRM's 409 for a call that already has its recording (or is too old).
+const alreadyHasRecording = 'This call already has a recording.';
+
 /// Wait before the next try: 2, 4, 8 … minutes, at most 30.
 Duration retryWait(int attempts) => Duration(minutes: min(30, pow(2, attempts).toInt()));
 
@@ -196,6 +199,20 @@ class RecordingUploadQueue {
     try {
       await File(path).delete();
     } catch (_) {}
+  }
+
+  /// Calls of the signed-in person that need no "Add recording": a recording
+  /// is waiting to send, was sent from this phone, or the CRM said it has one.
+  Future<Set<String>> handled() async {
+    final user = _userId();
+    if (user == null) return {};
+    final since = _now().subtract(_remember).millisecondsSinceEpoch;
+    return {
+      for (final j in await _load())
+        if (j.userId == user && (!j.failed || j.lastError == alreadyHasRecording)) j.attemptId,
+      for (final e in await _loadSent())
+        if (e['userId'] == user && (e['at'] as int) >= since) e['attemptId'] as String,
+    };
   }
 
   /// Waiting jobs of the signed-in person.
@@ -316,7 +333,7 @@ class RecordingUploadQueue {
         // An earlier send most likely worked and only its answer was lost.
         await _finish(job);
       case 409:
-        await _finish(job, failedWith: 'This call already has a recording, or this file is attached to another call.');
+        await _finish(job, failedWith: alreadyHasRecording);
       case 401:
         await _replace(job, job.copy(nextAt: _now().add(const Duration(minutes: 1))));
         _state(job.attemptId, const UploadState(UploadPhase.queued));
