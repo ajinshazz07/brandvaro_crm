@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:auto_lead_pro/core/api.dart';
+import 'package:auto_lead_pro/features/recordings/upload/phone_audio.dart';
 import 'package:auto_lead_pro/features/recordings/upload/upload_queue.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeUploader implements RecordingUploader {
@@ -29,7 +32,9 @@ void main() {
 
   Future<String> file(String name, [int bytes = 1000]) async {
     final f = File('${dir.path}/$name');
-    await f.writeAsBytes(List.filled(bytes, 7));
+    // A real M4A header, so the format check accepts it.
+    const head = [0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20];
+    await f.writeAsBytes([...head, ...List.filled(bytes - head.length, 7)]);
     return f.path;
   }
 
@@ -65,11 +70,158 @@ void main() {
     expect(await make().pending(), isEmpty);
   });
 
-  test('a skip is sent without a file', () async {
+  group('one recording for one call', () {
+    const msg = 'This recording is already attached to another call.';
+    Future<String> same(String name) async {
+      final f = File('${dir.path}/$name');
+      await f.writeAsBytes([0, 0, 0, 0x18, ...'ftypM4A '.codeUnits, ...List.filled(100, 5)]);
+      return f.path;
+    }
+
+    test('the same file for a second call is refused, even after an app restart', () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      final restarted = make();
+      final second = await same('b.m4a');
+      await expectLater(restarted.addUpload('att2', second), throwsA(isA<AppException>().having((e) => e.message, 'm', msg)));
+      expect(File(second).existsSync(), isFalse, reason: 'the cache copy is deleted');
+      expect(up.sent.map((j) => j.attemptId), ['att1']);
+    });
+
+    test('the same file still waiting in the queue for another call is refused', () async {
+      up.answers.add(0); // offline: att1 stays queued
+      final q = make();
+      await q.addUpload('att1', await same('a.m4a'));
+      await q.idle;
+      await expectLater(q.addUpload('att2', await same('b.m4a')), throwsA(isA<AppException>().having((e) => e.message, 'm', msg)));
+    });
+
+    test('the same file for the same call again is allowed', () async {
+      final q = make();
+      await q.addUpload('att1', await same('a.m4a'));
+      await q.idle;
+      await q.addUpload('att1', await same('b.m4a'));
+      await q.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att1']);
+    });
+
+    test("another person's uploads don't count", () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      user = 'u2';
+      await make().addUpload('att2', await same('b.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att2']);
+    });
+
+    test('a file uploaded more than 7 days ago is forgotten', () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      clock = clock.add(const Duration(days: 8));
+      await make().addUpload('att2', await same('b.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att2']);
+    });
+
+    test('sign-out forgets the uploaded files too', () async {
+      await make().addUpload('att1', await same('a.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      await RecordingUploadQueue.clearStored();
+      await make().addUpload('att2', await same('b.m4a'));
+      await RecordingUploadQueue.active!.idle;
+      expect(up.sent.map((j) => j.attemptId), ['att1', 'att2']);
+    });
+  });
+
+  test('handled calls: waiting, uploaded, or the CRM says it already has one; not other refusals or other people', () async {
     final q = make();
-    await q.addSkip('att2'); await RecordingUploadQueue.active!.idle;
-    expect(up.sent.single.kind, 'skip');
-    expect(up.sent.single.path, isNull);
+    up.answers.addAll([0, 201, 409, 400]);
+    await q.addUpload('waiting', await file('w.m4a', 1001));
+    await q.idle;
+    await q.addUpload('uploaded', await file('u.m4a', 1002));
+    await q.idle;
+    await q.addUpload('has-one', await file('h.m4a', 1003));
+    await q.idle;
+    await q.addUpload('refused', await file('r.m4a', 1004));
+    await q.idle;
+    expect(await q.handled(), {'waiting', 'uploaded', 'has-one'});
+    user = 'u2';
+    expect(await make().handled(), isEmpty);
+  });
+
+  test('409: the message says the call already has a recording', () async {
+    up.answers.add(409);
+    final q = make();
+    await q.addUpload('att1', await file('a.m4a'));
+    await q.idle;
+    expect((await q.failed()).single.lastError, 'This call already has a recording.');
+  });
+
+  test('skip jobs stored by an earlier version are dropped (the CRM has no skip)', () async {
+    SharedPreferences.setMockInitialValues({
+      'recording_uploads':
+          '[{"userId":"u1","attemptId":"old","kind":"skip","createdAt":${clock.millisecondsSinceEpoch},"nextAt":${clock.millisecondsSinceEpoch}}]'
+    });
+    final q = make();
+    await q.process();
+    await q.idle;
+    expect(up.sent, isEmpty);
+    expect(await q.pending(), isEmpty);
+  });
+
+  test('an AMR recording is refused when added: message, nothing queued, cache copy deleted', () async {
+    final q = make();
+    final f = File('${dir.path}/call.amr')..writeAsBytesSync([...'#!AMR\n'.codeUnits, ...List.filled(64, 0)]);
+    await expectLater(q.addUpload('att1', f.path),
+        throwsA(isA<AppException>().having((e) => e.message, 'message', amrMessage)));
+    expect(await q.pending(), isEmpty);
+    expect(up.sent, isEmpty);
+    expect(f.existsSync(), isFalse);
+  });
+
+  group('HttpRecordingUploader', () {
+    late List<http.BaseRequest> requests;
+    late List<String> bodies;
+    var answer = http.Response('{}', 201);
+    HttpRecordingUploader uploader() => HttpRecordingUploader(
+        baseUrl: 'https://crm.test',
+        apiKey: 'k',
+        client: MockClient((r) async {
+          requests.add(r);
+          bodies.add(String.fromCharCodes(r.bodyBytes));
+          return answer;
+        }));
+    UploadJob job(String path) =>
+        UploadJob(userId: 'u1', attemptId: 'att1', kind: 'upload', path: path, sha256: 'x', durationSeconds: 61, createdAt: clock, nextAt: clock);
+    setUp(() {
+      requests = [];
+      bodies = [];
+      answer = http.Response('{}', 201);
+    });
+
+    test('labels the file part with its audio type (the CRM refuses unlabelled files)', () async {
+      expect(await uploader().send(job(await file('call.m4a')), 'tok'), 201);
+      expect(bodies.single, contains('content-type: audio/mp4'));
+    });
+
+    test('sends only the fields the CRM reads: call_attempt_id, duration_seconds and file', () async {
+      await uploader().send(job(await file('call.m4a')), 'tok');
+      final names = RegExp(r'\bname="([^"]+)"').allMatches(bodies.single).map((m) => m.group(1)).toList();
+      expect(names, ['call_attempt_id', 'duration_seconds', 'file']);
+    });
+
+    test('a format the CRM cannot store is refused on the phone, nothing is sent', () async {
+      final f = File('${dir.path}/call.amr')..writeAsBytesSync([...'#!AMR\n'.codeUnits, ...List.filled(64, 0)]);
+      expect(await uploader().send(job(f.path), 'tok'), 400);
+      expect(requests, isEmpty);
+    });
+
+    test('409 with retry:true (result not saved yet) is tried again; a plain 409 is final', () async {
+      answer = http.Response('{"error":"not saved yet","retry":true}', 409);
+      expect(await uploader().send(job(await file('a.m4a')), 'tok'), 503);
+      answer = http.Response('{"error":"already has a recording"}', 409);
+      expect(await uploader().send(job(await file('b.m4a')), 'tok'), 409);
+    });
   });
 
   test('409: finished, with the reason shown, file deleted', () async {
@@ -78,7 +230,7 @@ void main() {
     final path = await file('a.m4a');
     await q.addUpload('att1', path); await RecordingUploadQueue.active!.idle;
     expect(q.states.value['att1']!.phase, UploadPhase.failed);
-    expect(q.states.value['att1']!.message, 'This call already has a recording, or this file is attached to another call.');
+    expect(q.states.value['att1']!.message, 'This call already has a recording.');
     expect(File(path).existsSync(), isFalse);
     expect(await make().pending(), isEmpty, reason: 'never sent again');
   });
@@ -127,10 +279,10 @@ void main() {
   });
 
   for (final (status, message) in [
-    (400, 'The server refused this file: it is not a call recording.'),
+    (400, 'The CRM cannot store this file. Use a recorder that saves M4A or MP3.'),
     (403, 'This call belongs to someone else.'),
     (410, 'This call is too old or was not answered, so no recording can be added.'),
-    (413, 'This recording is larger than 50 MB.'),
+    (413, 'This recording is larger than 25 MB.'),
   ]) {
     test('$status: failed with a readable reason, file deleted', () async {
       up.answers.add(status);
@@ -185,11 +337,11 @@ void main() {
     expect(await make().pending(), isEmpty);
   });
 
-  test('a file over 50 MB is refused before anything is sent', () async {
+  test('a file over 25 MB is refused before anything is sent', () async {
     final q = make();
-    final path = await file('big.m4a', 50 * 1024 * 1024 + 1);
+    final path = await file('big.m4a', 25 * 1024 * 1024 + 1);
     await expectLater(q.addUpload('att1', path),
-        throwsA(isA<AppException>().having((e) => e.message, 'message', 'This recording is larger than 50 MB.')));
+        throwsA(isA<AppException>().having((e) => e.message, 'message', 'This recording is larger than 25 MB.')));
     expect(up.sent, isEmpty);
     expect(File(path).existsSync(), isFalse);
   });

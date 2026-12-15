@@ -34,6 +34,9 @@ class Mem extends GotrueAsyncStorage {
 
 /// Every attempt on lead L, by id.
 late Map<String, Map<String, Object?>> attempts;
+
+/// The last list query on call_attempts (no id filter).
+String? listQuery;
 var lockCalls = 0;
 var seq = 0;
 
@@ -89,6 +92,19 @@ http.Response handle(http.Request r) {
   }
   if (p.endsWith('/call_attempts')) {
     final byId = RegExp(r'(?:^|&)id=eq\.([^&]+)').firstMatch(q)?.group(1);
+    if (m == 'GET' && byId == null) {
+      listQuery = q;
+      return json([
+        for (final e in attempts.entries)
+          if (e.value['submitted'] == true)
+            {
+              'id': e.key,
+              'created_at': e.value['createdAt'] ?? '2026-12-15T04:30:00Z',
+              'submitted_at': e.value['submittedAt'] ?? '2026-12-15T04:36:00Z',
+              'outcome': e.value['outcome'],
+            }
+      ], r);
+    }
     if (m == 'GET') {
       final a = attempts[byId];
       if (a == null) return json([], r);
@@ -402,6 +418,26 @@ void main() {
       await repo.startCall('L');
       await repo.logCall(lead: sampleLead(), outcome: 'Connected', remarks: 'talked on the phone', nextFollowup: DateTime.now().add(const Duration(days: 1)));
       expect(repo.lastSavedCall('L')!.viaApp, isFalse);
+    });
+  });
+
+  group('attachable calls (add a recording later)', () {
+    final now = DateTime.utc(2026, 12, 15, 6);
+    test("this person's answered calls on the lead from the last 48 h, newest first", () async {
+      attempts = {
+        'a1': {'submitted': true, 'outcome': 'Interested', 'createdAt': '2026-12-15T04:30:00Z', 'submittedAt': '2026-12-15T04:36:00Z'},
+        'a2': {'submitted': true, 'outcome': 'Busy'},
+        'a3': {'submitted': true, 'outcome': 'Connected', 'submittedAt': '2026-12-13T01:00:00Z'},
+        'a4': {'submitted': false, 'outcome': null},
+        'a5': {'submitted': true, 'outcome': 'Call Back', 'createdAt': '2026-12-15T05:00:00Z', 'submittedAt': '2026-12-15T05:10:00Z'},
+      };
+      final calls = await LeadRepository(FakeAuth()).attachableCalls(sampleLead(), now: now);
+      expect(calls.map((c) => c.attemptId), ['a5', 'a1']);
+      expect(listQuery, allOf(contains('lead_id=eq.L'), contains('staff_id=eq.me'), contains('submitted_at=gte.')));
+      final a1 = calls.last;
+      expect((a1.leadId, a1.phone, a1.outcome), ('L', '9876543210', 'Interested'));
+      expect(a1.startedAt, DateTime.utc(2026, 12, 15, 4, 30));
+      expect(a1.savedAt, DateTime.utc(2026, 12, 15, 4, 36));
     });
   });
 }

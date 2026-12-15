@@ -8,6 +8,7 @@ import '../../../core/widgets.dart';
 import '../../../models/call_recording.dart';
 import '../../../models/saved_call.dart';
 import 'phone_audio.dart';
+import 'phone_check.dart';
 import 'upload_queue.dart';
 
 /// Placeholder wording: the owner still has to approve it.
@@ -74,6 +75,7 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
   bool _loading = true, _busy = false, _choosing = false;
   List<PhoneAudio> _found = const [];
   String? _error;
+  bool _googleDialer = false;
 
   @override
   void initState() {
@@ -93,8 +95,10 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
       found = const [];
       _error = e.message ?? 'The phone did not list its recordings.';
     }
+    final google = found.isEmpty && !_choosing && await widget.finder.dialer() == googleDialerPackage;
     if (!mounted) return;
     setState(() {
+      _googleDialer = google;
       _found = found;
       _loading = false;
     });
@@ -121,15 +125,9 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
     }
   }
 
-  Future<void> _skip() async {
-    setState(() => _busy = true);
-    try {
-      await widget.queue.addSkip(widget.call.attemptId);
-      if (mounted) Navigator.of(context).pop('Saved without a recording.');
-    } on AppException catch (e) {
-      _fail(e.message);
-    }
-  }
+  /// The CRM has no "skip": a saved answered call with no recording shows
+  /// as Missing by itself, so nothing is sent.
+  void _skip() => Navigator.of(context).pop('Saved without a recording.');
 
   void _fail(String message) {
     if (mounted) {
@@ -198,6 +196,8 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
                 title: Text(best.name),
                 subtitle: Text(_describe(best)),
               )
+            else if (_googleDialer)
+              const Text(googleDialerMessage)
             else
               const Text('No call recording found on this phone. Is call recording turned on in your Phone app?'),
             if (_error != null) ...[
@@ -211,6 +211,8 @@ class _AttachRecordingSheetState extends State<AttachRecordingSheet> {
               runSpacing: 8,
               children: [
                 TextButton(onPressed: _busy ? null : _skip, child: const Text('Skip')),
+                if (!_loading && !denied && (_found.isEmpty || _error != null))
+                  OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Look again')),
                 if (!_choosing && !denied && !_loading)
                   OutlinedButton(onPressed: _busy ? null : _chooseAnother, child: const Text('Choose another')),
                 if (best != null && !denied)

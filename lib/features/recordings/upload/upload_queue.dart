@@ -6,15 +6,16 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/api.dart';
-import 'phone_audio.dart' show maxRecordingBytes;
+import 'phone_audio.dart' show amrMessage, fileAudioType, maxRecordingBytes;
 
-/// One recording (or a "skip") waiting to reach the server, kept on the phone
-/// so it survives an app restart or a lost network.
+/// One recording waiting to reach the CRM, kept on the phone so it survives
+/// an app restart or a lost network.
 class UploadJob {
-  final String userId, attemptId, kind; // kind: upload | skip
+  final String userId, attemptId, kind; // always 'upload' (older versions also stored 'skip')
   final String? path, sha256;
   final int? sizeBytes, durationSeconds;
   final DateTime createdAt, nextAt;
@@ -98,7 +99,11 @@ abstract class RecordingUploader {
   Future<int> send(UploadJob job, String accessToken);
 }
 
-/// POST multipart to the upload-call-recording function (see server/upload-call-recording).
+/// POST multipart to the CRM's own upload-call-recording function. It reads
+/// `call_attempt_id`, `duration_seconds` and `file`, and refuses a file part
+/// that is not labelled with an audio type matching its first bytes.
+/// A 409 with `retry: true` (the result is not saved yet) is reported as 503,
+/// so the queue tries again.
 class HttpRecordingUploader implements RecordingUploader {
   final String baseUrl, apiKey;
   final http.Client _client;
@@ -109,21 +114,32 @@ class HttpRecordingUploader implements RecordingUploader {
     try {
       final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/functions/v1/upload-call-recording'))
         ..headers.addAll({'Authorization': 'Bearer $accessToken', 'apikey': apiKey})
-        ..fields['call_attempt_id'] = job.attemptId
-        ..fields['kind'] = job.kind;
-      if (job.kind == 'upload') {
-        req.fields['sha256'] = job.sha256 ?? '';
-        if (job.durationSeconds != null) req.fields['duration_seconds'] = '${job.durationSeconds}';
-        req.files.add(await http.MultipartFile.fromPath('file', job.path!));
-      }
+        ..fields['call_attempt_id'] = job.attemptId;
+      if (job.durationSeconds != null) req.fields['duration_seconds'] = '${job.durationSeconds}';
+      final type = await fileAudioType(job.path!);
+      if (type == null) return 400; // AMR, 3GP or not audio: the CRM can't store it
+      req.files.add(await http.MultipartFile.fromPath('file', job.path!, contentType: MediaType.parse(type)));
       final res = await _client.send(req).timeout(const Duration(minutes: 3));
-      await res.stream.drain<void>();
+      final body = await res.stream.bytesToString();
+      if (res.statusCode == 409 && _asksRetry(body)) return 503;
       return res.statusCode;
     } catch (_) {
       return 0;
     }
   }
 }
+
+bool _asksRetry(String body) {
+  try {
+    final j = jsonDecode(body);
+    return j is Map && j['retry'] == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// The CRM's 409 for a call that already has its recording (or is too old).
+const alreadyHasRecording = 'This call already has a recording.';
 
 /// Wait before the next try: 2, 4, 8 … minutes, at most 30.
 Duration retryWait(int attempts) => Duration(minutes: min(30, pow(2, attempts).toInt()));
@@ -135,6 +151,11 @@ const uploadWindow = Duration(hours: 48);
 /// Only the signed-in person's jobs are sent; sign-out deletes everything.
 class RecordingUploadQueue {
   static const _key = 'recording_uploads';
+
+  /// Files this phone uploaded: {userId, sha256, attemptId, at}. The CRM keys
+  /// recordings by call only, so the app stops one file going to two calls.
+  static const _sentKey = 'recording_uploads_sent';
+  static const _remember = Duration(days: 7);
   static RecordingUploadQueue? active;
 
   final RecordingUploader _uploader;
@@ -161,7 +182,10 @@ class RecordingUploadQueue {
     final raw = (await SharedPreferences.getInstance()).getString(_key);
     if (raw == null) return [];
     try {
-      return [for (final j in jsonDecode(raw) as List) UploadJob.fromJson(Map<String, dynamic>.from(j as Map))];
+      return [
+        for (final j in jsonDecode(raw) as List)
+          if ((j as Map)['kind'] != 'skip') UploadJob.fromJson(Map<String, dynamic>.from(j)) // the CRM has no skip
+      ];
     } catch (_) {
       return [];
     }
@@ -175,6 +199,20 @@ class RecordingUploadQueue {
     try {
       await File(path).delete();
     } catch (_) {}
+  }
+
+  /// Calls of the signed-in person that need no "Add recording": a recording
+  /// is waiting to send, was sent from this phone, or the CRM said it has one.
+  Future<Set<String>> handled() async {
+    final user = _userId();
+    if (user == null) return {};
+    final since = _now().subtract(_remember).millisecondsSinceEpoch;
+    return {
+      for (final j in await _load())
+        if (j.userId == user && (!j.failed || j.lastError == alreadyHasRecording)) j.attemptId,
+      for (final e in await _loadSent())
+        if (e['userId'] == user && (e['at'] as int) >= since) e['attemptId'] as String,
+    };
   }
 
   /// Waiting jobs of the signed-in person.
@@ -193,9 +231,17 @@ class RecordingUploadQueue {
     final size = await file.length();
     if (size > maxRecordingBytes) {
       await _deleteFile(path);
-      throw const AppException('This recording is larger than 50 MB.');
+      throw const AppException('This recording is larger than 25 MB.');
+    }
+    if (await fileAudioType(path) == null) {
+      await _deleteFile(path);
+      throw const AppException(amrMessage);
     }
     final hash = (await sha256.bind(file.openRead()).first).toString();
+    if (await _usedElsewhere(user, hash, attemptId)) {
+      await _deleteFile(path);
+      throw const AppException('This recording is already attached to another call.');
+    }
     await _add(UploadJob(
       userId: user,
       attemptId: attemptId,
@@ -209,11 +255,34 @@ class RecordingUploadQueue {
     ));
   }
 
-  /// Tells the server no recording will come for this call (it shows "Missing").
-  Future<void> addSkip(String attemptId) async {
-    final user = _userId();
-    if (user == null) throw const AppException('Please sign in again.');
-    await _add(UploadJob(userId: user, attemptId: attemptId, kind: 'skip', createdAt: _now(), nextAt: _now()));
+  static Future<List<Map<String, dynamic>>> _loadSent() async {
+    final raw = (await SharedPreferences.getInstance()).getString(_sentKey);
+    if (raw == null) return [];
+    try {
+      return [for (final e in jsonDecode(raw) as List) Map<String, dynamic>.from(e as Map)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Whether [user] already uploaded (or is uploading) this file for another call.
+  Future<bool> _usedElsewhere(String user, String hash, String attemptId) async {
+    final since = _now().subtract(_remember).millisecondsSinceEpoch;
+    for (final e in await _loadSent()) {
+      if (e['userId'] == user && e['sha256'] == hash && e['attemptId'] != attemptId && (e['at'] as int) >= since) return true;
+    }
+    for (final j in await _load()) {
+      if (!j.failed && j.userId == user && j.sha256 == hash && j.attemptId != attemptId) return true;
+    }
+    return false;
+  }
+
+  Future<void> _rememberSent(UploadJob job) async {
+    if (job.sha256 == null) return;
+    final since = _now().subtract(_remember).millisecondsSinceEpoch;
+    final kept = [for (final e in await _loadSent()) if ((e['at'] as int) >= since) e];
+    kept.add({'userId': job.userId, 'sha256': job.sha256, 'attemptId': job.attemptId, 'at': _now().millisecondsSinceEpoch});
+    await (await SharedPreferences.getInstance()).setString(_sentKey, jsonEncode(kept));
   }
 
   Future<void> _add(UploadJob job) async {
@@ -264,18 +333,18 @@ class RecordingUploadQueue {
         // An earlier send most likely worked and only its answer was lost.
         await _finish(job);
       case 409:
-        await _finish(job, failedWith: 'This call already has a recording, or this file is attached to another call.');
+        await _finish(job, failedWith: alreadyHasRecording);
       case 401:
         await _replace(job, job.copy(nextAt: _now().add(const Duration(minutes: 1))));
         _state(job.attemptId, const UploadState(UploadPhase.queued));
       case 400:
-        await _finish(job, failedWith: 'The server refused this file: it is not a call recording.');
+        await _finish(job, failedWith: 'The CRM cannot store this file. Use a recorder that saves M4A or MP3.');
       case 403:
         await _finish(job, failedWith: 'This call belongs to someone else.');
       case 410:
         await _finish(job, failedWith: 'This call is too old or was not answered, so no recording can be added.');
       case 413:
-        await _finish(job, failedWith: 'This recording is larger than 50 MB.');
+        await _finish(job, failedWith: 'This recording is larger than 25 MB.');
       default: // 0, 404 (call not saved yet), 429, 5xx
         final tries = job.attempts + 1;
         await _replace(job, job.copy(attempts: tries, nextAt: _now().add(retryWait(tries))));
@@ -289,6 +358,7 @@ class RecordingUploadQueue {
   Future<void> _finish(UploadJob job, {String? failedWith}) async {
     await _deleteFile(job.path);
     if (failedWith == null) {
+      await _rememberSent(job);
       await _save([for (final j in await _load()) if (!(j.attemptId == job.attemptId && j.userId == job.userId)) j]);
       _state(job.attemptId, const UploadState(UploadPhase.done));
     } else {
@@ -316,6 +386,7 @@ class RecordingUploadQueue {
         await _deleteFile(j.path);
       }
       await (await SharedPreferences.getInstance()).remove(_key);
+      await (await SharedPreferences.getInstance()).remove(_sentKey);
       active?.states.value = {};
       active?._timer?.cancel();
     } catch (_) {}

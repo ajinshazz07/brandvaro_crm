@@ -22,7 +22,11 @@ class FakeFinder extends RecordingFinder {
   bool allow = true;
   final copied = <String>[];
   Duration? askedBack;
+  String phoneDialer = 'com.samsung.android.dialer';
   FakeFinder() : super(permission: () async => true);
+
+  @override
+  Future<String> dialer() async => phoneDialer;
 
   @override
   Future<bool> ensurePermission() async {
@@ -57,8 +61,6 @@ class FakeQueue extends RecordingUploadQueue {
   @override
   Future<void> addUpload(String attemptId, String path, {int? durationSeconds}) async =>
       added.add('upload $attemptId $path $durationSeconds');
-  @override
-  Future<void> addSkip(String attemptId) async => added.add('skip $attemptId');
 }
 
 void main() {
@@ -121,13 +123,35 @@ void main() {
     expect(queue.added, ['upload att1 /cache/Call_c.m4a 252']);
   });
 
-  testWidgets('Skip queues a skip and closes', (t) async {
+  testWidgets('Skip sends nothing and closes (the call shows Missing by itself)', (t) async {
     finder.nearList = [clip('Call_a.m4a')];
     await open(t);
     await t.tap(find.text('Skip'));
     await t.pumpAndSettle();
-    expect(queue.added, ['skip att1']);
+    expect(queue.added, isEmpty);
+    expect(await queue.pending(), isEmpty);
     expect(find.text('Skip'), findsNothing);
+  });
+
+  testWidgets('nothing found: Look again finds a recording that appeared later', (t) async {
+    await open(t);
+    expect(find.text('Upload'), findsNothing);
+    finder.nearList = [clip('Call_late.m4a')];
+    await t.tap(find.text('Look again'));
+    await t.pumpAndSettle();
+    expect(find.text('Call_late.m4a'), findsOneWidget);
+    expect(find.text('Upload'), findsOneWidget);
+    expect(find.text('Look again'), findsNothing);
+  });
+
+  testWidgets('nothing found on a Google Phone app phone: says it cannot be attached from this phone', (t) async {
+    finder.phoneDialer = 'com.google.android.dialer';
+    await open(t);
+    expect(
+        find.text("This phone uses the Google Phone app, which keeps call recordings private. "
+            "They can't be attached from this phone. Ask your manager about a work phone."),
+        findsOneWidget);
+    expect(find.text('No call recording found on this phone. Is call recording turned on in your Phone app?'), findsNothing);
   });
 
   testWidgets('nothing found: explains, and offers Choose another and Skip', (t) async {
@@ -150,7 +174,8 @@ void main() {
     finder.allow = false;
     await t.tap(find.text('Skip'));
     await t.pumpAndSettle();
-    expect(queue.added, ['skip att1']);
+    expect(queue.added, isEmpty);
+    expect(find.text('Skip'), findsNothing);
   });
 
   group('shouldOfferAttach', () {

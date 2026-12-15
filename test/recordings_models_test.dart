@@ -116,6 +116,18 @@ void main() {
         expect(s.totalDurationSeconds, 3900);
       }
     });
+    test("reads the CRM's own totals (call_recording_summary)", () {
+      final s = RecordingSummary.fromJson({
+        'total_calls': 12,
+        'answered_calls': 9,
+        'recordings_available': 5,
+        'recordings_processing': 1,
+        'recordings_failed_or_missing': 3,
+        'total_duration_seconds': 840,
+        'by_telecaller': <Object>[],
+      });
+      expect((s.total, s.answered, s.available, s.processing, s.failedOrMissing, s.totalDurationSeconds), (12, 9, 5, 1, 3, 840));
+    });
     test('no matching calls is zero, not an error', () {
       expect(RecordingSummary.fromJson(const []).total, 0);
     });

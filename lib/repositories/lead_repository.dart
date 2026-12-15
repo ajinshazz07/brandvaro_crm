@@ -435,6 +435,38 @@ class LeadRepository {
     await api(() async => await db.rpc('head_tc_mark_called', params: {'_lead_id': row['id']}));
   }
 
+  /// This person's answered calls on [lead] saved in the last 48 hours (the
+  /// CRM's upload window), newest first: the calls a phone recording can
+  /// still be attached to. The caller leaves out those already handled.
+  Future<List<SavedCall>> attachableCalls(Lead lead, {DateTime? now}) async {
+    final since = (now ?? DateTime.now()).subtract(const Duration(hours: 48));
+    final rows = await api(() => db
+        .from('call_attempts')
+        .select('id, created_at, submitted_at, outcome')
+        .eq('lead_id', lead.id)
+        .eq('staff_id', _me.id)
+        .gte('submitted_at', _iso(since))
+        .order('submitted_at', ascending: false)
+        .limit(20));
+    final out = <SavedCall>[];
+    for (final r in rows) {
+      final saved = DateTime.tryParse('${r['submitted_at']}');
+      final outcome = r['outcome'] as String?;
+      if (saved == null || outcome == null || saved.isBefore(since)) continue;
+      final call = SavedCall(
+        attemptId: r['id'] as String,
+        leadId: lead.id,
+        phone: lead.phone ?? '',
+        outcome: outcome,
+        startedAt: DateTime.tryParse('${r['created_at']}') ?? saved,
+        savedAt: saved,
+      );
+      if (call.answered) out.add(call);
+    }
+    out.sort((a, b) => b.savedAt.compareTo(a.savedAt));
+    return out;
+  }
+
   /// Saves a call outcome in the same order as the web app.
   /// Returns true when the app must open the Close Sale form next.
   Future<bool> logCall({

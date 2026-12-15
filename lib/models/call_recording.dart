@@ -198,7 +198,7 @@ class RecordingSummary {
     final total = _int(_pick(data, ['total_calls', 'total']));
     if (total == null) throw const FormatException('No totals in the answer.');
     int n(List<String> k) => _int(_pick(data as Map, k)) ?? 0;
-    final combined = _int(_pick(data, ['failed_or_missing', 'failed_missing', 'missing_or_failed']));
+    final combined = _int(_pick(data, ['recordings_failed_or_missing', 'failed_or_missing', 'failed_missing', 'missing_or_failed']));
     return RecordingSummary(
       total: total,
       answered: n(['answered_calls', 'answered']),

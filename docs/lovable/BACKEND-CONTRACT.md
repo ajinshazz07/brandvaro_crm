@@ -90,28 +90,26 @@ All three RPCs take the same filter parameters. The app sends only the ones that
 | 409 | still processing |
 | 503 / other | try again |
 
-### 1.4 Phone recording upload (Android, new in this update)
-After an answered call is saved, the app finds the phone's own call recording, the staff member confirms it, and the app uploads it.
+### 1.4 Phone recording upload (Android; the CRM's own function, per Lovable Update 02)
+After an answered call is saved, the app finds the phone's own call recording. The staff member confirms it, and the app uploads it.
 
-- **Upload:** `POST functions/v1/upload-call-recording`
-  - Headers: `Authorization: Bearer <staff session>`, `apikey`.
-  - Fields: `call_attempt_id`, `kind = upload | skip`, `sha256`, `duration_seconds`, `file` (≤ 50 MB; m4a/3gp/amr/ogg/mp3/wav).
-- **The function's code is in `server/upload-call-recording/`** (index.ts, logic.ts, logic.test.ts, README.md). It:
-  - checks the session;
-  - reads the attempt as that user (RLS applies);
-  - checks it is theirs, saved, under 48 h old and answered;
-  - checks the file's type and hash;
-  - forwards to the existing **`ingest-call-recording`** with `x-recording-secret` from the function's environment, with `provider_recording_id = phone-sha256:<hash>` (skip: `phone-skip:<attempt>` and `status=failed`).
-- **Answers the app expects:**
+- **Upload:** `POST functions/v1/upload-call-recording` (the CRM's function; the app has no server code of its own for it).
+  - **Headers:** `Authorization: Bearer <staff session>`, `apikey`.
+  - **Fields:** `call_attempt_id`, `duration_seconds` (optional), `file`.
+  - **File:** at most 25 MB, labelled with its audio type from its first bytes (`audio/mp4`, `audio/mpeg`, `audio/aac`, `audio/ogg`, `audio/webm`, `audio/wav`). AMR and 3GP are refused on the phone with a message, and nothing is sent.
+- **Skip sends nothing.** A saved answered call with no recording shows as Missing by itself.
+- **The same file for two calls** is refused on the phone, because the CRM keys recordings by attempt only.
+- **Answers:**
 
 | Code | App action |
 |---|---|
-| 200 | done |
-| 409 | already has a recording, or the file is used elsewhere: final |
-| 400, 403, 410, 413 | refused: final |
+| 200, 201 | done (200 = the same upload again) |
+| 409 with `retry: true` | the result is not saved yet: retry |
+| 409 | the call already has a recording, or is older than 48 h: final |
+| 400 | refused: final, "The CRM cannot store this file. Use a recorder that saves M4A or MP3." |
 | 401 | sign in again |
-| 404, 429, 5xx | retry later, for up to 48 h |
-| OPTIONS answered by anything except 404 | the function is deployed: the app turns the upload offer on |
+| 404, 503, no network | retry later, for up to 48 h |
+| OPTIONS answered by anything except 404 | the function exists: the app turns the upload offer on |
 
 ### 1.5 In-app calls (App call, built with APP_CALLS=true; added in update 2)
 - **Start:** `POST functions/v1/livekit-call {action: "start", call_attempt_id}` → `{url, room, call_attempt_id, staff_token, customer_token}`. All five are required.

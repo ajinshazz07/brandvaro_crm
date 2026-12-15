@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
 import '../../../models/saved_call.dart';
@@ -44,8 +46,40 @@ class PhoneAudio {
   int get hashCode => uri.hashCode;
 }
 
-/// The server's limit for one recording.
-const maxRecordingBytes = 50 * 1024 * 1024;
+/// The CRM's limit for one phone recording (upload-call-recording).
+const maxRecordingBytes = 25 * 1024 * 1024;
+
+/// Shown when the phone's recorder saves a format the CRM can't store.
+const amrMessage =
+    "This recording is in a format the CRM can't store (AMR or 3GP). Set your phone's call recorder to M4A or MP3 if it has that option.";
+
+/// The audio type the CRM accepts for a file that starts with [head] (its
+/// first 12 bytes or more), or null when the CRM can't store it (AMR, 3GP,
+/// not audio). The CRM checks the same first bytes, so the label must match.
+String? audioContentType(List<int> head, String name) {
+  bool at(int o, String t) {
+    if (head.length < o + t.length) return false;
+    for (var i = 0; i < t.length; i++) {
+      if (head[o + i] != t.codeUnitAt(i)) return false;
+    }
+    return true;
+  }
+
+  if (head.length < 12) return null;
+  if (at(0, 'OggS')) return 'audio/ogg';
+  if (at(0, 'RIFF')) return 'audio/wav';
+  if (at(4, 'ftyp')) return at(8, '3g') ? null : 'audio/mp4';
+  if (head[0] == 0x1a && head[1] == 0x45 && head[2] == 0xdf && head[3] == 0xa3) return 'audio/webm';
+  if (at(0, 'ID3')) return 'audio/mpeg';
+  if (head[0] == 0xff && (head[1] & 0xe0) == 0xe0) return name.toLowerCase().endsWith('.aac') ? 'audio/aac' : 'audio/mpeg';
+  return null;
+}
+
+/// The audio type of the file at [path], from its first bytes (null: can't be stored).
+Future<String?> fileAudioType(String path) async {
+  final head = await File(path).openRead(0, 16).fold<List<int>>([], (a, b) => a..addAll(b));
+  return audioContentType(head, path);
+}
 
 /// Where to start looking: the Call tap (10 s for clock slack), or 15 minutes
 /// before saving when the call was logged without a tap. A file finished
@@ -119,6 +153,29 @@ class RecordingFinder {
     final list = [for (final a in await _find(now.subtract(back), now.add(const Duration(minutes: 1)))) if (_usable(a)) a];
     list.sort((a, b) => b.addedMs.compareTo(a.addedMs));
     return list;
+  }
+
+  /// The phone's default Phone app (package name), or '' when unknown.
+  Future<String> dialer() async {
+    try {
+      final info = await channel.invokeMapMethod<String, dynamic>('phoneInfo');
+      return '${info?['dialer'] ?? ''}';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// The CRM audio type of [a] from its first bytes (null: can't be stored).
+  /// Reads a cached copy and deletes it again.
+  Future<String?> typeOf(PhoneAudio a) async {
+    final path = await copy(a);
+    try {
+      return await fileAudioType(path);
+    } finally {
+      try {
+        await File(path).delete();
+      } catch (_) {}
+    }
   }
 
   /// Copies the file into the app's cache (the upload reads it from there).
