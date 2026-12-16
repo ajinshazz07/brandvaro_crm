@@ -269,7 +269,7 @@ void main() {
     expect(await make().pending(), isEmpty, reason: 'never sent again');
   });
 
-  for (final status in [404, 0, 429, 500, 503]) {
+  for (final status in [0, 429, 500, 503]) {
     test('$status: retried later with growing waits', () async {
       up.answers.addAll([status, status]);
       final q = make();
@@ -300,6 +300,24 @@ void main() {
     expect(q.states.value['att1']!.phase, UploadPhase.done);
     expect(await q.failed(), isEmpty);
   });
+
+  test('404 is tried 3 times, then fails with the attempt id', () async {
+    up.answers.addAll([404, 404, 404, 200]);
+    final q = make();
+    const id = '1a2b3c4d-0000-4000-8000-000000000001';
+    await q.addUpload(id, await file('a.m4a'));
+    await q.idle;
+    for (var i = 0; i < 4; i++) {
+      clock = clock.add(const Duration(minutes: 40));
+      await q.process();
+    }
+    expect(up.sent, hasLength(3));
+    expect(up.sent.map((j) => j.attemptId).toSet(), {id}, reason: 'the attempt never changes');
+    expect((await q.failed()).single.lastError,
+        "The CRM couldn't find this call for your account. Send this to your manager: call 1a2b3c4d.");
+  });
+
+  test('shortId is the first block of the attempt id', () => expect(shortId('1a2b3c4d-0000-4000'), '1a2b3c4d'));
 
   group('final 409 reasons', () {
     test('final 409 for a closed window says the call is too old', () async {

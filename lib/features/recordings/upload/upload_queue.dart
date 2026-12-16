@@ -174,6 +174,13 @@ const alreadyHasRecording = 'This call already has a recording.';
 /// The CRM's 409 for a call whose 48-hour upload window has closed.
 const uploadWindowClosed = 'This call is too old: recordings can be added for 48 hours after the result is saved.';
 
+/// The first block of an attempt id: enough for a manager to find the call.
+String shortId(String uuid) => uuid.split('-').first;
+
+/// A 404 means the CRM could not find this call for this person. Try a few
+/// times (a just-saved result may take a moment), then stop and say so.
+const maxNotFoundTries = 3;
+
 /// Wait before the next try: 2, 4, 8 … minutes, at most 30.
 Duration retryWait(int attempts) => Duration(minutes: min(30, pow(2, attempts).toInt()));
 
@@ -387,6 +394,9 @@ class RecordingUploadQueue {
         await _finish(job);
       case 409:
         await _finish(job, failedWith: alreadyHasRecording);
+      case 404 when job.attempts + 1 >= maxNotFoundTries:
+        await _finish(job,
+            failedWith: "The CRM couldn't find this call for your account. Send this to your manager: call ${shortId(job.attemptId)}.");
       case 401:
         await _replace(job, job.copy(nextAt: _now().add(const Duration(minutes: 1))));
         _state(job.attemptId, const UploadState(UploadPhase.queued));
