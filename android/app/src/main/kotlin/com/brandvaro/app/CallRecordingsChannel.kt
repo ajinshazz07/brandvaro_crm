@@ -52,7 +52,23 @@ class CallRecordingsChannel(private val activity: Activity, messenger: BinaryMes
             if (call.method == "phoneInfo") {
                 // The default Phone app decides where (and whether) call recordings are readable.
                 val telecom = activity.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
-                result.success(mapOf("dialer" to (telecom?.defaultDialerPackage ?: ""), "maker" to Build.MANUFACTURER))
+                val dialer = telecom?.defaultDialerPackage ?: ""
+                // Read-only: the dialer's version, for the pilot test report.
+                val dialerVersion = try {
+                    if (dialer.isEmpty()) "" else activity.packageManager.getPackageInfo(dialer, 0).versionName ?: ""
+                } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+                    ""
+                }
+                result.success(
+                    mapOf(
+                        "dialer" to dialer,
+                        "maker" to Build.MANUFACTURER,
+                        "model" to Build.MODEL,
+                        "android" to Build.VERSION.RELEASE,
+                        "sdk" to Build.VERSION.SDK_INT,
+                        "dialerVersion" to dialerVersion,
+                    )
+                )
                 return@setMethodCallHandler
             }
             if (call.method == "requestPermission") {

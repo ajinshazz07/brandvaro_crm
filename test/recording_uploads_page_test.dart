@@ -44,6 +44,22 @@ void main() {
         child: MaterialApp(home: Scaffold(body: ListView(children: [child]))),
       );
 
+  testWidgets('failed upload shows its attempt id', (t) async {
+    await t.runAsync(() async {
+      up.answers.add(403);
+      await queue.addUpload('1a2b3c4d-0000-4000-8000-000000000009', await file());
+      await queue.idle;
+    });
+    await t.runAsync(() async => t.pumpWidget(RepositoryProvider.value(
+          value: PhoneUploads(queue: queue, finder: RecordingFinder(permission: () async => true), available: () async => true),
+          child: MaterialApp(home: RecordingUploadsPage(queue: queue)),
+        )));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await t.pumpAndSettle();
+    expect(find.textContaining('call 1a2b3c4d'), findsOneWidget);
+    expect(find.byTooltip('Copy test report'), findsOneWidget);
+  });
+
   testWidgets('the More row is hidden when nothing is waiting or failed', (t) async {
     await t.runAsync(() async => t.pumpWidget(host(const RecordingUploadsTile())));
     await t.pumpAndSettle();

@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../../core/widgets.dart';
 import 'attach_recording_sheet.dart';
+import 'phone_check.dart';
+import 'test_report.dart';
 import 'upload_queue.dart';
 
 PhoneUploads? _uploads(BuildContext context) {
@@ -119,13 +124,33 @@ class _RecordingUploadsPageState extends State<RecordingUploadsPage> {
     if (mounted) setState(() => _sending = false);
   }
 
+  Future<void> _copyReport() async {
+    final finder = _uploads(context)?.finder;
+    String version;
+    try {
+      final p = await PackageInfo.fromPlatform();
+      version = '${p.version} (build ${p.buildNumber})';
+    } catch (_) {
+      version = 'unknown';
+    }
+    final report = await buildTestReport(
+      queue: widget.queue,
+      appVersion: version,
+      check: finder == null ? null : () => checkPhone(finder),
+    );
+    await Clipboard.setData(ClipboardData(text: report));
+    if (mounted) showSnack(context, 'Test report copied');
+  }
+
   static String _what(UploadJob j) => j.kind == 'skip' ? 'No recording for this call' : 'Call recording';
 
   @override
   Widget build(BuildContext context) {
     final pending = _pending, failed = _failed;
     return Scaffold(
-      appBar: AppBar(title: const Text('Recording uploads')),
+      appBar: AppBar(title: const Text('Recording uploads'), actions: [
+        IconButton(icon: const Icon(Icons.copy_all), tooltip: 'Copy test report', onPressed: _copyReport),
+      ]),
       body: pending == null || failed == null
           ? const Center(child: CircularProgressIndicator())
           : pending.isEmpty && failed.isEmpty
@@ -147,7 +172,10 @@ class _RecordingUploadsPageState extends State<RecordingUploadsPage> {
                       ListTile(
                         leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
                         title: Text(_what(j)),
-                        subtitle: Text(j.lastError ?? 'Not accepted.'),
+                        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(j.lastError ?? 'Not accepted.'),
+                          Text('call ${shortId(j.attemptId)}', style: Theme.of(context).textTheme.bodySmall),
+                        ]),
                         trailing: TextButton(onPressed: () => widget.queue.dismiss(j.attemptId), child: const Text('Dismiss')),
                       ),
                   ],
