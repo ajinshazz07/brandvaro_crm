@@ -11,13 +11,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeUploader implements RecordingUploader {
   final sent = <UploadJob>[];
-  final answers = <int>[];
+  /// HTTP statuses (int) or full answers (UploadResult), in order.
+  final answers = <Object>[];
   Completer<void>? gate;
   @override
-  Future<int> send(UploadJob job, String accessToken) async {
+  Future<UploadResult> send(UploadJob job, String accessToken) async {
     sent.add(job);
     await gate?.future;
-    return answers.isEmpty ? 200 : answers.removeAt(0);
+    if (answers.isEmpty) return const UploadResult(200);
+    final a = answers.removeAt(0);
+    return a is UploadResult ? a : UploadResult(a as int);
   }
 }
 
@@ -212,7 +215,7 @@ void main() {
     });
 
     test('labels the file part with its audio type (the CRM refuses unlabelled files)', () async {
-      expect(await uploader().send(job(await file('call.m4a')), 'tok'), 201);
+      expect((await uploader().send(job(await file('call.m4a')), 'tok')).status, 201);
       expect(bodies.single, contains('content-type: audio/mp4'));
     });
 
@@ -224,15 +227,34 @@ void main() {
 
     test('a format the CRM cannot store is refused on the phone, nothing is sent', () async {
       final f = File('${dir.path}/call.amr')..writeAsBytesSync([...'#!AMR\n'.codeUnits, ...List.filled(64, 0)]);
-      expect(await uploader().send(job(f.path), 'tok'), 400);
+      expect((await uploader().send(job(f.path), 'tok')).status, 400);
       expect(requests, isEmpty);
     });
 
     test('409 with retry:true (result not saved yet) is tried again; a plain 409 is final', () async {
       answer = http.Response('{"error":"not saved yet","retry":true}', 409);
-      expect(await uploader().send(job(await file('a.m4a')), 'tok'), 503);
+      expect((await uploader().send(job(await file('a.m4a')), 'tok')).status, 503);
       answer = http.Response('{"error":"already has a recording"}', 409);
-      expect(await uploader().send(job(await file('b.m4a')), 'tok'), 409);
+      final r = await uploader().send(job(await file('b.m4a')), 'tok');
+      expect(r.status, 409);
+      expect(r.expired, isFalse);
+    });
+
+    test('HttpRecordingUploader reads message and expiry from a 409 body', () async {
+      answer = http.Response('{"retry":false,"message":"Recording window expired"}', 409);
+      final r = await uploader().send(job(await file('a.m4a')), 'tok');
+      expect(r.status, 409);
+      expect(r.message, 'Recording window expired');
+      expect(r.expired, isTrue);
+    });
+
+    test('a 409 body with code window_expired is expired; plain text is not', () async {
+      answer = http.Response('{"code":"window_expired","error":"Too late"}', 409);
+      expect((await uploader().send(job(await file('a.m4a')), 'tok')).expired, isTrue);
+      answer = http.Response('not json', 409);
+      final r = await uploader().send(job(await file('b.m4a')), 'tok');
+      expect(r.expired, isFalse);
+      expect(r.message, isNull);
     });
   });
 
@@ -277,6 +299,36 @@ void main() {
     await q.process();
     expect(q.states.value['att1']!.phase, UploadPhase.done);
     expect(await q.failed(), isEmpty);
+  });
+
+  group('final 409 reasons', () {
+    test('final 409 for a closed window says the call is too old', () async {
+      up.answers.add(const UploadResult(409, message: 'Recording window closed (48 hours).', expired: true));
+      final q = make();
+      await q.addUpload('att1', await file('a.m4a'));
+      await q.idle;
+      expect((await q.failed()).single.lastError, uploadWindowClosed);
+      expect(await q.handled(), {'att1'}, reason: 'no point offering Add recording again');
+    });
+
+    test('409 with an unreadable body keeps the old message', () async {
+      up.answers.add(const UploadResult(409));
+      final q = make();
+      await q.addUpload('att1', await file('a.m4a'));
+      await q.idle;
+      expect((await q.failed()).single.lastError, alreadyHasRecording);
+    });
+
+    test('409 expired after a lost answer is a failure, not done', () async {
+      up.answers.addAll([0, const UploadResult(409, expired: true)]);
+      final q = make();
+      await q.addUpload('att1', await file('a.m4a'));
+      await q.idle;
+      await q.process(force: true);
+      expect(await q.pending(), isEmpty);
+      expect(q.states.value['att1']!.phase, UploadPhase.failed);
+      expect((await q.failed()).single.lastError, uploadWindowClosed);
+    });
   });
 
   test('waits are capped at 30 minutes', () => expect(retryWait(10), const Duration(minutes: 30)));

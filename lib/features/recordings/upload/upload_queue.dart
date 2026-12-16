@@ -109,9 +109,18 @@ class UploadState {
   const UploadState(this.phase, [this.message]);
 }
 
-/// Sends one job to the server; returns the HTTP status, or 0 for no network.
+/// The server's answer to one upload: the HTTP status (0 = no network), its
+/// human text if it sent one, and whether it said the 48-hour window closed.
+class UploadResult {
+  final int status;
+  final String? message;
+  final bool expired;
+  const UploadResult(this.status, {this.message, this.expired = false});
+}
+
+/// Sends one job to the server.
 abstract class RecordingUploader {
-  Future<int> send(UploadJob job, String accessToken);
+  Future<UploadResult> send(UploadJob job, String accessToken);
 }
 
 /// POST multipart to the CRM's own upload-call-recording function. It reads
@@ -125,36 +134,45 @@ class HttpRecordingUploader implements RecordingUploader {
   HttpRecordingUploader({required this.baseUrl, required this.apiKey, http.Client? client}) : _client = client ?? http.Client();
 
   @override
-  Future<int> send(UploadJob job, String accessToken) async {
+  Future<UploadResult> send(UploadJob job, String accessToken) async {
     try {
       final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/functions/v1/upload-call-recording'))
         ..headers.addAll({'Authorization': 'Bearer $accessToken', 'apikey': apiKey})
         ..fields['call_attempt_id'] = job.attemptId;
       if (job.durationSeconds != null) req.fields['duration_seconds'] = '${job.durationSeconds}';
       final type = await fileAudioType(job.path!);
-      if (type == null) return 400; // AMR, 3GP or not audio: the CRM can't store it
+      if (type == null) return const UploadResult(400); // AMR, 3GP or not audio: the CRM can't store it
       req.files.add(await http.MultipartFile.fromPath('file', job.path!, contentType: MediaType.parse(type)));
       final res = await _client.send(req).timeout(const Duration(minutes: 3));
       final body = await res.stream.bytesToString();
-      if (res.statusCode == 409 && _asksRetry(body)) return 503;
-      return res.statusCode;
+      if (res.statusCode != 409) return UploadResult(res.statusCode);
+      final j = _json(body);
+      if (j['retry'] == true) return const UploadResult(503);
+      final text = [j['message'], j['error']].whereType<String>().firstOrNull;
+      final code = '${j['code'] ?? ''} ${j['reason'] ?? ''}';
+      final expired = code.contains('window_expired') ||
+          (text != null && (text.toLowerCase().contains('expired') || text.contains('48 hours')));
+      return UploadResult(409, message: text, expired: expired);
     } catch (_) {
-      return 0;
+      return const UploadResult(0);
     }
   }
 }
 
-bool _asksRetry(String body) {
+Map<String, dynamic> _json(String body) {
   try {
     final j = jsonDecode(body);
-    return j is Map && j['retry'] == true;
+    return j is Map<String, dynamic> ? j : const {};
   } catch (_) {
-    return false;
+    return const {};
   }
 }
 
-/// The CRM's 409 for a call that already has its recording (or is too old).
+/// The CRM's 409 for a call that already has its recording.
 const alreadyHasRecording = 'This call already has a recording.';
+
+/// The CRM's 409 for a call whose 48-hour upload window has closed.
+const uploadWindowClosed = 'This call is too old: recordings can be added for 48 hours after the result is saved.';
 
 /// Wait before the next try: 2, 4, 8 … minutes, at most 30.
 Duration retryWait(int attempts) => Duration(minutes: min(30, pow(2, attempts).toInt()));
@@ -238,7 +256,7 @@ class RecordingUploadQueue {
     final since = _now().subtract(_remember).millisecondsSinceEpoch;
     return {
       for (final j in await _load())
-        if (j.userId == user && (!j.failed || j.lastError == alreadyHasRecording)) j.attemptId,
+        if (j.userId == user && (!j.failed || j.lastError == alreadyHasRecording || j.lastError == uploadWindowClosed)) j.attemptId,
       for (final e in await _loadSent())
         if (e['userId'] == user && (e['at'] as int) >= since) e['attemptId'] as String,
     };
@@ -352,16 +370,18 @@ class RecordingUploadQueue {
       }
       if (token == null || (!force && job.nextAt.isAfter(now))) continue;
       _state(job.attemptId, const UploadState(UploadPhase.uploading));
-      final status = await _uploader.send(job, token);
-      await _answer(job, status);
+      await _answer(job, await _uploader.send(job, token));
     }
     _schedule();
   }
 
-  Future<void> _answer(UploadJob job, int status) async {
+  Future<void> _answer(UploadJob job, UploadResult r) async {
+    final status = r.status;
     switch (status) {
       case 200 || 201:
         await _finish(job);
+      case 409 when r.expired:
+        await _finish(job, failedWith: uploadWindowClosed);
       case 409 when job.maybeSent:
         // An earlier send got no answer: it most likely worked.
         await _finish(job);
