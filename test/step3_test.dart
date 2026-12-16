@@ -337,5 +337,5 @@ void main() {
 
 class _Offline implements RecordingUploader {
   @override
-  Future<int> send(UploadJob job, String accessToken) async => 0;
+  Future<UploadResult> send(UploadJob job, String accessToken) async => const UploadResult(0);
 }

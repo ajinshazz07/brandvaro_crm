@@ -13,9 +13,9 @@ class Up implements RecordingUploader {
   final answers = <int>[];
   int sent = 0;
   @override
-  Future<int> send(UploadJob job, String accessToken) async {
+  Future<UploadResult> send(UploadJob job, String accessToken) async {
     sent++;
-    return answers.isEmpty ? 200 : answers.removeAt(0);
+    return UploadResult(answers.isEmpty ? 200 : answers.removeAt(0));
   }
 }
 

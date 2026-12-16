@@ -71,7 +71,7 @@ class AmrFinder extends FakeFinder {
 
 class _NoSend implements RecordingUploader {
   @override
-  Future<int> send(UploadJob job, String accessToken) async => 200;
+  Future<UploadResult> send(UploadJob job, String accessToken) async => const UploadResult(200);
 }
 
 class FakeQueue extends RecordingUploadQueue {
